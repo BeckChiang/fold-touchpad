@@ -43,8 +43,8 @@ class JoystickView(context: Context) : View(context) {
     var listener: Listener? = null
 
     private val knobRatio = 0.34f
-    /** 需要超过这个比例才认为在推（真机手感：12% 太灵敏，点一下就跑）。 */
-    private val deadZone = 0.28f
+    /** 需要超过这个比例才认为在推；可由控制台调节（默认 15%）。 */
+    var deadZone: Float = 0.15f
     /** 推多远算推到底。 */
     private val travel = 0.9f
     private val longPressMs = 450L

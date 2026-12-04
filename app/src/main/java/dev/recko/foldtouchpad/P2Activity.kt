@@ -206,6 +206,26 @@ class P2Activity : Activity() {
             })
         })
 
+        root.addView(sectionTitle("摇杆死区（越大越不容易误触移动）"))
+        val deadLabel = TextView(this).apply {
+            textSize = 13f
+            text = deadZoneText(profile.deadZone)
+        }
+        root.addView(deadLabel)
+        root.addView(SeekBar(this).apply {
+            max = 32            // 8% - 40%
+            progress = ((profile.deadZone - 0.08f) / 0.01f).toInt().coerceIn(0, 32)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    profile.deadZone = 0.08f + progress * 0.01f
+                    deadLabel.text = deadZoneText(profile.deadZone)
+                    if (fromUser) PadProfile.save(this@P2Activity, profileKey, profile)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+
         root.addView(sectionTitle("操作模式（重启浮层后生效）"))
         val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(PadProfile.MODE_JOYSTICK to "摇杆（默认）", PadProfile.MODE_TRACKPAD to "触控板").forEach { (key, label) ->
@@ -258,6 +278,9 @@ class P2Activity : Activity() {
 
         return root
     }
+
+    private fun deadZoneText(value: Float): String =
+        "死区：${(value * 100).toInt()}%（重新点「启动浮层」生效）"
 
     private fun inertiaText(value: Float): String =
         if (value <= 0.05f) "惯性：关闭（抬手即停）" else "惯性：${"%.1f".format(value)}×（越大滑得越远）"

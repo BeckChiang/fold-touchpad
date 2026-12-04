@@ -235,7 +235,10 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
             padW = size
             padH = size
             if (joyView == null) {
-                joyView = JoystickView(this).apply { listener = this@PointerOverlayService }
+                joyView = JoystickView(this).apply {
+                    listener = this@PointerOverlayService
+                    deadZone = profile.deadZone
+                }
             }
             padHost = joyView
         } else {
@@ -248,6 +251,7 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
                 }
             }
             padView?.scale = scale
+            joyView?.deadZone = profile.deadZone
             padHost = padView
         }
 
@@ -264,12 +268,13 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         }
         // 摇杆贴太边不好按，整体往左挪一点；触控板保持小边距
-        val marginPx = ((if (profile.isJoystick) 44 else 12) * density).toInt()
+        val marginPx = ((if (profile.isJoystick) 60 else 12) * density).toInt()
 
         if (padParams == null) {
             padParams = WindowManager.LayoutParams().apply {
                 type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 format = PixelFormat.TRANSLUCENT
+                // 每次都从干净状态起：只保留「不抢焦点」，触摸能力由触摸性决定
                 flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                 this.gravity = gravity
@@ -282,6 +287,9 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
             padHost?.let { windowManager.addView(it, padParams) }
         } else {
             padParams!!.apply {
+                // 清掉可能残留的 NOT_TOUCHABLE（切换模式 / 从让位状态回来时尤其重要）
+                flags = (flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) and
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
                 this.gravity = gravity
                 width = padW
                 height = padH
@@ -445,7 +453,7 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
                     // 摇杆是「速度映射」：每帧把归一化推杆量换算成屏幕位移喂给内核
                     if (joyVx != 0f || joyVy != 0f) {
                         // 满偏 ≈ 4200px/s（16ms 一帧约 70px），再乘用户可调的放大倍数
-                        val speed = 70f * (profile.scale / 2.4f)
+                        val speed = 16f * (profile.scale / 2.4f)
                         kernel.pushDelta(joyVx * speed, joyVy * speed)
                         lastActivityAt = SystemClock.elapsedRealtime()
                     }
@@ -524,7 +532,7 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
 
     override fun onKnobMove(dx: Float, dy: Float) {
         // 跟手：旋钮的即时位移直接推动光标，不等速度累积
-        kernel.pushDelta(dx * 1.6f, dy * 1.6f)
+        kernel.pushDelta(dx, dy)
         lastActivityAt = SystemClock.elapsedRealtime()
     }
 
