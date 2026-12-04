@@ -51,7 +51,7 @@ class AutoActivity : Activity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "P3 · 指定 App 自动启停"
+            text = "P3 · 自动启停（黑名单）"
             textSize = 20f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
@@ -71,10 +71,6 @@ class AutoActivity : Activity() {
                 Toast.makeText(this, "先点①授予使用情况访问", Toast.LENGTH_LONG).show()
                 return@button
             }
-            if (selected.isEmpty()) {
-                Toast.makeText(this, "先在下面勾选至少一个 App", Toast.LENGTH_LONG).show()
-                return@button
-            }
             AutoSwitch.setEnabled(this, true)
             AutoSwitch.setPackages(this, selected)
             AutoWatchService.start(this)
@@ -89,7 +85,7 @@ class AutoActivity : Activity() {
         })
 
         root.addView(TextView(this).apply {
-            text = "勾选需要触控板的 App（进入即出现，离开即收起）"
+            text = "勾选要排除的 App（这些 App 里不弹；留空 = 所有 App 都弹）"
             textSize = 13f
             setPadding(0, dp(12), 0, dp(4))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -139,7 +135,7 @@ class AutoActivity : Activity() {
             append(if (AutoWatchService.isRunning) "运行中" else "未运行")
             append(" · 浮层 ")
             append(if (overlay) "显示中" else "未显示")
-            append("\n已勾选 ${selected.size} 个 App")
+            append("\n已排除 ${selected.size} 个 App")
         }
         statusView.setTextColor(if (access) Color.DKGRAY else Color.RED)
     }

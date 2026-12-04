@@ -206,6 +206,33 @@ class P2Activity : Activity() {
             })
         })
 
+        root.addView(sectionTitle("操作模式（重启浮层后生效）"))
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(PadProfile.MODE_JOYSTICK to "摇杆（默认）", PadProfile.MODE_TRACKPAD to "触控板").forEach { (key, label) ->
+            modeRow.addView(button(if (profile.mode == key) "● $label" else label) {
+                profile.mode = key
+                PadProfile.save(this, profileKey, profile)
+                logView.append("模式 → $label（重新点「启动浮层」生效）\n")
+                recreate()
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        root.addView(modeRow)
+
+        val alignRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        alignRow.addView(button(if (profile.rightAligned) "● 右下角（右手）" else "右下角（右手）") {
+            profile.rightAligned = true
+            PadProfile.save(this, profileKey, profile)
+            logView.append("布局 → 右下角\n")
+            recreate()
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        alignRow.addView(button(if (!profile.rightAligned) "● 水平居中" else "水平居中") {
+            profile.rightAligned = false
+            PadProfile.save(this, profileKey, profile)
+            logView.append("布局 → 居中\n")
+            recreate()
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        root.addView(alignRow)
+
         root.addView(sectionTitle("光标样式"))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         CursorStyle.entries.forEach { style ->

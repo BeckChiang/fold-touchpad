@@ -22,6 +22,6 @@ class ControlActivity : Activity() {
         val action = intent?.action ?: OverlayControl.ACTION_TOGGLE
         val result = OverlayControl.handle(this, action)
         Toast.makeText(this, "触控板：$result", Toast.LENGTH_SHORT).show()
-        finish()
+        finishAndRemoveTask()
     }
 }

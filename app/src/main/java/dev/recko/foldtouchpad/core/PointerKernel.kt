@@ -177,6 +177,12 @@ class PointerKernel(
         }
     }
 
+    /** 摇杆长按用：按一次切换拖拽状态，返回切换后的值。 */
+    fun togglingDrag(): Boolean {
+        if (dragging) endDrag() else beginDrag()
+        return dragging
+    }
+
     fun endDrag() {
         if (!running || !dragging) return
         dragging = false

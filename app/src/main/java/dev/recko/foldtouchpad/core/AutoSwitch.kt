@@ -18,6 +18,14 @@ object AutoSwitch {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_PACKAGES = "packages"
 
+    /** 系统 UI / 桌面永远不弹（否则一划通知栏就冒出一块板）。 */
+    private val ALWAYS_EXCLUDED = setOf(
+        "com.android.systemui",
+        "com.samsung.android.app.aodservice",
+        "com.sec.android.app.launcher",
+        "com.android.launcher3",
+    )
+
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -28,6 +36,7 @@ object AutoSwitch {
         prefs(context).edit().putBoolean(KEY_ENABLED, value).apply()
     }
 
+    /** 黑名单：这些 App 里不弹触控板；其它一律弹。 */
     fun packages(context: Context): Set<String> = try {
         prefs(context).getStringSet(KEY_PACKAGES, emptySet())?.toSet() ?: emptySet()
     } catch (e: ClassCastException) {
@@ -68,11 +77,14 @@ object AutoSwitch {
         return last
     }
 
+    /**
+     * 黑名单语义：默认所有 App 都弹，只排除名单里的。
+     * 自己、系统 UI（通知栏/最近任务）永远排除。
+     */
     fun shouldRunFor(context: Context): Boolean? {
         val target = foregroundPackage(context) ?: return null
         if (target == context.packageName) return null
-        val list = packages(context)
-        if (list.isEmpty()) return null
-        return target in list
+        if (target in ALWAYS_EXCLUDED) return false
+        return target !in packages(context)
     }
 }

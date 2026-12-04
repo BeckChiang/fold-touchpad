@@ -46,4 +46,10 @@ interface ITouchInjector {
 
     /** 入口解析结果与最近一次错误，形如 "uid=2000 entry=InputManagerGlobal err=无" */
     String status();
+
+    /**
+     * 通知栏（NotificationShade）是否展开。App 主进程没有读窗口栈的权限，
+     * 只能让 shell 侧跑一次 dumpsys 再回答（实测一次约 30ms，1s 一次可接受）。
+     */
+    boolean shadeExpanded();
 }

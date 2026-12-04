@@ -44,6 +44,17 @@
             </intent-filter>
         </activity>
 
+        <!-- 无界面入口：Tasker / 三星 Routines 用「发送广播」调这里，不会把用户 App 挤到后台 -->
+        <receiver
+            android:name=".ControlReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.recko.foldtouchpad.action.START" />
+                <action android:name="dev.recko.foldtouchpad.action.STOP" />
+                <action android:name="dev.recko.foldtouchpad.action.TOGGLE" />
+            </intent-filter>
+        </receiver>
+
         <!-- 快捷设置磁贴 -->
         <service
             android:name=".TouchpadTileService"

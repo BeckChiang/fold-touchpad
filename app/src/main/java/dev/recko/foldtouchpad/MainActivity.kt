@@ -50,7 +50,7 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("inject")
             .debuggable(BuildConfig.DEBUG)
-            .version(4)
+            .version(5)
     }
 
     private val connection = object : ServiceConnection {

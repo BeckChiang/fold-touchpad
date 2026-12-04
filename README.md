@@ -2,11 +2,11 @@
 
 [![build](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml/badge.svg)](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml)
 
-仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P3（唤起层 + 自动启停）** · 最新包 `0.5.0-p3`
+仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P4（摇杆模式 / 黑名单 / 键盘与通知栏避让）** · 最新包 `0.6.0-p4`
 
 目标：在 **Galaxy Z Fold8 Ultra** 上做一块「虚拟触控板」——手指在浮层上滑动，Shizuku（shell uid）把 `SOURCE_MOUSE` 事件注入系统输入链路，屏幕任意位置的光标随之移动、点击、拖拽、滚动。P0 不通原计划直接停项，实测已通过；P1 注入内核、P2 浮层手势均已在真机验证。
 
-验证记录：[P0](docs/P0-验证记录.md) · [P1](docs/P1-验证记录.md) · [P2](docs/P2-验证记录.md) · [P2.1 修复记录](docs/P2.1-修复记录.md) · [P3](docs/P3-验证记录.md)
+验证记录：[P0](docs/P0-验证记录.md) · [P1](docs/P1-验证记录.md) · [P2](docs/P2-验证记录.md) · [P2.1 修复记录](docs/P2.1-修复记录.md) · [P3](docs/P3-验证记录.md) · [P4](docs/P4-验证记录.md)
 
 ## 结构
 
@@ -20,7 +20,7 @@
 │           ├── MainActivity.kt              # 入口：授权/绑定/自检 + 进入 P2、P3
 │           ├── P1Activity.kt                # P1 测试台：内核控制 + 目标控件 + 触控板 PadView
 │           ├── P2Activity.kt                # P2 控制台：板尺寸/放大/滚动带/惯性/光标样式（内屏外屏各一套）
-│           ├── AutoActivity.kt              # P3 设置：使用情况访问 + 白名单勾选 + 自动模式开关
+│           ├── AutoActivity.kt              # P3 设置：使用情况访问 + 黑名单勾选 + 自动模式开关
 │           ├── ControlActivity.kt           # 外部调用入口（Tasker/Routines/快捷方式发 Intent）
 │           ├── TouchpadTileService.kt       # 快捷设置磁贴
 │           └── core/

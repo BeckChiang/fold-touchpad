@@ -59,4 +59,6 @@ class TouchInjectorService : ITouchInjector.Stub() {
     override fun ping(): Int = Process.myUid()
 
     override fun status(): String = Injector.describe()
+
+    override fun shadeExpanded(): Boolean = ShadeProbe.isExpanded()
 }

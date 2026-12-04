@@ -19,6 +19,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import dev.recko.foldtouchpad.BuildConfig
@@ -38,7 +39,7 @@ import java.util.concurrent.TimeUnit
  * 注入本身仍然发生在 Shizuku UserService（shell uid 2000），本服务只算坐标、发 binder 指令。
  * 触摸区位置/尺寸/透明度用 [Extra] 传进来，方便后续做预设。
  */
-class PointerOverlayService : Service(), PadView.Listener {
+class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener {
 
     companion object {
         private const val TAG = "FTP"
@@ -68,8 +69,21 @@ class PointerOverlayService : Service(), PadView.Listener {
 
     private lateinit var windowManager: WindowManager
     private var padView: PadView? = null
+    private var joyView: JoystickView? = null
     private var cursorView: CursorLayerView? = null
     private var padParams: WindowManager.LayoutParams? = null
+    /** 当前挂在窗口上的那块板（触控板或摇杆）。 */
+    private var padHost: View? = null
+
+    /** 摇杆推杆速度（归一化 -1..1），每帧换算成位移喂给内核。 */
+    private var joyVx = 0f
+    private var joyVy = 0f
+
+    /** 输入法弹出时把板子「最小化」：窗口留着但不可见、不可触摸。 */
+    private var imeMinimized = false
+    /** 通知栏展开时临时让位，避免和下拉手势/通知点击抢事件。 */
+    private var shadeGuard = false
+    private var lastSystemPollAt = 0L
 
     /** 触控板在屏幕上的实际矩形，用于判断「注入点是否会被自己的板子吃掉」 */
     private val padRect = Rect()
@@ -97,7 +111,7 @@ class PointerOverlayService : Service(), PadView.Listener {
             .daemon(false)
             .processNameSuffix("inject")
             .debuggable(BuildConfig.DEBUG)
-            .version(4)
+            .version(5)
     }
 
     private val connection = object : ServiceConnection {
@@ -213,17 +227,43 @@ class PointerOverlayService : Service(), PadView.Listener {
         val screenH = metrics.height()
         val density = resources.displayMetrics.density
 
-        if (padView == null) {
-            padView = PadView(this).apply {
-                this.scale = scale
-                listener = this@PointerOverlayService
+        val padW: Int
+        val padH: Int
+        if (profile.isJoystick) {
+            // 摇杆：小圆，固定 168dp，尽量减少遮挡
+            val size = (168 * density).toInt().coerceAtMost((screenW * 0.45f).toInt())
+            padW = size
+            padH = size
+            if (joyView == null) {
+                joyView = JoystickView(this).apply { listener = this@PointerOverlayService }
             }
+            padHost = joyView
+        } else {
+            padW = (screenW * widthRatio).toInt()
+            padH = (screenH * heightRatio).toInt()
+            if (padView == null) {
+                padView = PadView(this).apply {
+                    this.scale = scale
+                    listener = this@PointerOverlayService
+                }
+            }
+            padView?.scale = scale
+            padHost = padView
         }
+
         if (cursorView == null) {
-            cursorView = CursorLayerView(this).apply {
-                style = profile.cursorStyle()
-            }
+            cursorView = CursorLayerView(this).apply { style = profile.cursorStyle() }
+        } else {
+            cursorView?.style = profile.cursorStyle()
         }
+
+        // 右手布局：贴右下角；否则水平居中。
+        val gravity = if (profile.rightAligned) {
+            Gravity.BOTTOM or Gravity.END
+        } else {
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        }
+        val marginPx = (12 * density).toInt()
 
         if (padParams == null) {
             padParams = WindowManager.LayoutParams().apply {
@@ -231,24 +271,25 @@ class PointerOverlayService : Service(), PadView.Listener {
                 format = PixelFormat.TRANSLUCENT
                 flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                width = (screenW * widthRatio).toInt()
-                height = (screenH * heightRatio).toInt()
-                x = 0
+                this.gravity = gravity
+                width = padW
+                height = padH
+                x = if (profile.rightAligned) marginPx else 0
                 y = (bottomDp * density).toInt()
-                title = "touchpad-pad"
+                title = if (profile.isJoystick) "touchpad-joystick" else "touchpad-pad"
             }
-            windowManager.addView(padView, padParams)
+            padHost?.let { windowManager.addView(it, padParams) }
         } else {
             padParams!!.apply {
-                width = (screenW * widthRatio).toInt()
-                height = (screenH * heightRatio).toInt()
+                this.gravity = gravity
+                width = padW
+                height = padH
+                x = if (profile.rightAligned) marginPx else 0
                 y = (bottomDp * density).toInt()
             }
-            windowManager.updateViewLayout(padView, padParams)
+            padHost?.let { windowManager.updateViewLayout(it, padParams) }
         }
-        padView?.scale = scale
-        refreshPadRect(screenW, screenH)
+        refreshPadRect(screenW, screenH, padW, padH)
 
         if (cursorView?.isAttachedToWindow != true) {
             val cursorParams = WindowManager.LayoutParams().apply {
@@ -258,7 +299,7 @@ class PointerOverlayService : Service(), PadView.Listener {
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                gravity = Gravity.TOP or Gravity.START
+                this.gravity = Gravity.TOP or Gravity.START
                 width = screenW
                 height = screenH
                 x = 0
@@ -267,19 +308,52 @@ class PointerOverlayService : Service(), PadView.Listener {
             }
             windowManager.addView(cursorView, cursorParams)
         }
+
+        val modeText = if (profile.isJoystick) "摇杆" else "触控板"
         log(
-            "浮层已显示（${PadProfile.labelFor(profileKey)}配置）：板 ${(screenW * widthRatio).toInt()}×${(screenH * heightRatio).toInt()}，" +
-                "底部 ${bottomDp.toInt()}dp，放大 ${scale}×，惯性 ${profile.inertia}×"
+            "浮层已显示（${PadProfile.labelFor(profileKey)}配置·$modeText）：板 ${padW}×${padH}，" +
+                "底部 ${bottomDp.toInt()}dp，放大 ${scale}×，惯性 ${profile.inertia}×，" +
+                if (profile.rightAligned) "右下角" else "居中"
         )
     }
 
-    private fun refreshPadRect(sw: Int, sh: Int) {
+    private fun refreshPadRect(sw: Int, sh: Int, w: Int, h: Int) {
         val lp = padParams ?: return
-        val w = lp.width
-        val h = lp.height
-        val left = (sw - w) / 2
+        val left = if (profile.rightAligned) sw - w - lp.x else (sw - w) / 2
         val top = sh - h - lp.y
         padRect.set(left, top, left + w, top + h)
+    }
+
+    /** 输入法弹出 / 通知栏展开时把板子藏起来（窗口还在，只是不显示不接收触摸）。 */
+    private fun setPadMinimized(minimized: Boolean) {
+        if (imeMinimized == minimized) return
+        imeMinimized = minimized
+        val host = padHost ?: return
+        host.visibility = if (minimized) View.GONE else View.VISIBLE
+        val lp = padParams ?: return
+        lp.flags = if (minimized) {
+            lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else {
+            lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        }
+        runCatching { windowManager.updateViewLayout(host, lp) }
+        log(if (minimized) "输入法弹出，触控板已最小化" else "输入法收起，触控板已恢复")
+    }
+
+    /** 通知栏展开时只让位（不隐藏），收起来立刻恢复。 */
+    private fun setShadeGuard(on: Boolean) {
+        if (shadeGuard == on) return
+        shadeGuard = on
+        val host = padHost ?: return
+        val lp = padParams ?: return
+        if (imeMinimized) return
+        lp.flags = if (on) {
+            lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else {
+            lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        }
+        runCatching { windowManager.updateViewLayout(host, lp) }
+        log(if (on) "通知栏展开，触控板暂时让位" else "通知栏收起，触控板已恢复")
     }
 
     private fun insidePad(x: Float, y: Float): Boolean =
@@ -339,9 +413,11 @@ class PointerOverlayService : Service(), PadView.Listener {
     }
 
     private fun removeOverlays() {
-        padView?.let { runCatching { windowManager.removeView(it) } }
+        padHost?.let { runCatching { windowManager.removeView(it) } }
         cursorView?.let { runCatching { windowManager.removeView(it) } }
         padView = null
+        joyView = null
+        padHost = null
         cursorView = null
         padParams = null
     }
@@ -360,12 +436,37 @@ class PointerOverlayService : Service(), PadView.Listener {
                     val idle = SystemClock.elapsedRealtime() - lastActivityAt
                     idleAlpha = if (idle > 3000L) 0.25f else 1f
                     cursor.contentAlpha = idleAlpha
+                    // 摇杆是「速度映射」：每帧把归一化推杆量换算成屏幕位移喂给内核
+                    if (joyVx != 0f || joyVy != 0f) {
+                        val speed = 1500f * (profile.scale / 2.4f) / 1000f * 16f
+                        kernel.pushDelta(joyVx * speed, joyVy * speed)
+                        lastActivityAt = SystemClock.elapsedRealtime()
+                    }
                 } else {
                     cursor.hide()
                 }
+                pollSystemState()
                 ui.postDelayed(this, 16L)
             }
         }.also { ui.post(it) }
+    }
+
+    /** 每 700ms 问一次系统状态（输入法、通知栏），避免每帧都走 binder。 */
+    private fun pollSystemState() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastSystemPollAt < 700L) return
+        lastSystemPollAt = now
+
+        val insets = runCatching {
+            windowManager.currentWindowMetrics.windowInsets
+        }.getOrNull()
+        val imeOpen = insets?.isVisible(android.view.WindowInsets.Type.ime()) ?: false
+        setPadMinimized(imeOpen)
+
+        if (!imeOpen) {
+            val expanded = runCatching { injector?.shadeExpanded() }.getOrNull() ?: false
+            setShadeGuard(expanded)
+        }
     }
 
     private fun stopCursorTicker() {
@@ -401,9 +502,29 @@ class PointerOverlayService : Service(), PadView.Listener {
         kernel.endDrag()
     }
 
+    // ---------------- JoystickView.Listener ----------------
+
+    override fun onVelocity(vx: Float, vy: Float) {
+        joyVx = vx
+        joyVy = vy
+        lastActivityAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onStop() {
+        joyVx = 0f
+        joyVy = 0f
+    }
+
+    override fun onDragToggle(): Boolean {
+        val dragging = kernel.togglingDrag()
+        joyView?.setDragging(dragging)
+        log(if (dragging) "拖拽开始（摇杆）" else "拖拽结束（摇杆）")
+        return dragging
+    }
+
     /** 手指位移像素累计到一「格」才发一次滚轮事件；正数 = 手指向下 = 内容向下。 */
     private var scrollRest = 0f
-    private val scrollStepPx = 48f
+    private val scrollStepPx = 22f
 
     override fun onScroll(dy: Float) {
         lastActivityAt = SystemClock.elapsedRealtime()
