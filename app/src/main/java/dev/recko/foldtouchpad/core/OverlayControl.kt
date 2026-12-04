@@ -1,8 +1,10 @@
 package dev.recko.foldtouchpad.core
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import dev.recko.foldtouchpad.ControlActivity
 
 /**
  * 浮层触控板的三条对外动作：开 / 关 / 切换。
@@ -10,12 +12,12 @@ import android.os.Build
  * 桌面快捷方式、快捷设置磁贴、Tasker / 三星「日常程序」全都汇聚到这一个入口，
  * 保证「无论从哪触发，行为一致」。
  *
- * 供外部调用（Tasker 等）的显式 Intent：
+ * 供外部调用（Tasker 等）的**推荐**是广播（不进任务栈，不把用户 App 挤到后台）：
  * ```
  * action: dev.recko.foldtouchpad.action.TOGGLE   (或 START / STOP)
- * component: dev.recko.foldtouchpad/.ControlActivity
+ * component: dev.recko.foldtouchpad/.ControlReceiver
  * ```
- * 也可以直接对 .core.PointerOverlayService 发 START / STOP，效果一样。
+ * 旧的无界面 Activity 入口 `.ControlActivity` 仍然可用（桌面长按快捷方式走它）。
  */
 object OverlayControl {
 
@@ -23,15 +25,47 @@ object OverlayControl {
     const val ACTION_STOP = "dev.recko.foldtouchpad.action.STOP"
     const val ACTION_TOGGLE = "dev.recko.foldtouchpad.action.TOGGLE"
 
+    /**
+     * 启动浮层。
+     *
+     * Android 12+ 禁止后台应用拉起前台服务（`ForegroundServiceStartNotAllowedException`），
+     * 而 Tasker 发广播时我们通常就在后台，所以这里必须兜底：
+     * 失败就拉起无界面的 [ControlActivity]（它有可见窗口，前台起服务合法，起完立刻结束）。
+     */
     fun start(context: Context) {
         val intent = Intent(context, PointerOverlayService::class.java).apply {
             action = PointerOverlayService.ACTION_START
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (e: RuntimeException) {
+            // ForegroundServiceStartNotAllowedException 是 API 31+ 才有的子类，按父类兜住，
+            // 顺带覆盖个别 ROM 抛出的 IllegalStateException。
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is ForegroundServiceStartNotAllowedException
+            ) {
+                launchControlActivity(context, PointerOverlayService.ACTION_START)
+            } else {
+                // 其它运行时异常（比如服务类找不到）直接抛出，让调用方能看见
+                if (!launchControlActivity(context, PointerOverlayService.ACTION_START)) throw e
+            }
         }
+    }
+
+    private fun launchControlActivity(context: Context, action: String): Boolean = try {
+        context.startActivity(
+            Intent(context, ControlActivity::class.java).apply {
+                this.action = action
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        true
+    } catch (e: RuntimeException) {
+        false
     }
 
     fun stop(context: Context) {

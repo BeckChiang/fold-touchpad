@@ -24,6 +24,10 @@ class ControlReceiver : BroadcastReceiver() {
                 OverlayControl.ACTION_TOGGLE,
             )
         ) return
-        OverlayControl.handle(context, action)
+        try {
+            OverlayControl.handle(context, action)
+        } catch (e: RuntimeException) {
+            android.util.Log.w("FTP", "广播处理失败: ${e.javaClass.simpleName}", e)
+        }
     }
 }
