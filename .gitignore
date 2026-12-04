@@ -1,0 +1,20 @@
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+
+# 本地工具链与缓存（每个构建机各自下载）
+downloads/
+sdk/
+tools/gradle-8.9/
+tools/gradle-8.13/
+tools/shizuku-src/
+.gradle-home/
+.android-home/
+tmp/
+
+# 调试签名：本机生成，不进仓库；CI 用 AGP 默认 debug key
+keystore/

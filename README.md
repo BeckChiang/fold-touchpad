@@ -1,0 +1,108 @@
+# 折叠触控板 · P0 注入尖刺
+
+目标：在 **Galaxy Z Fold8 Ultra** 上证明「第三方 App 能通过 Shizuku（shell uid）把 `SOURCE_MOUSE` 事件注入系统输入链路」。P0 不通，整个项目按约定直接停止，不做无障碍降级。
+
+## 结构
+
+```
+work/2026-12-04-fold8-touchpad/
+├── app/
+│   ├── build.gradle.kts                     # minSdk 31 / compileSdk 36，aidl + buildConfig
+│   └── src/main/
+│       ├── AndroidManifest.xml              # 只有 MainActivity + ShizukuProvider，UserService 不进清单
+│       ├── aidl/dev/recko/foldtouchpad/core/ITouchInjector.aidl
+│       └── java/dev/recko/foldtouchpad/
+│           ├── MainActivity.kt              # 纯原生 View 搭的自检界面（不引 Compose，降低版本风险）
+│           └── core/
+│               ├── Injector.kt              # 反射 InputManager#injectInputEvent，构造 SOURCE_MOUSE 事件
+│               └── TouchInjectorService.kt  # Shizuku UserService，跑在 shell uid
+├── tools/
+│   ├── fetch.mjs                            # node fetch 下载器（沙箱里 curl 的 schannel 不可用）
+│   └── install-toolchain.sh                 # 下载并解压 Gradle 8.9 + Android cmdline-tools 到本目录
+├── sdk/                                     # 由 install-toolchain.sh 生成（cmdline-tools / platform-tools / platforms）
+└── tools/gradle-8.9/                        # 由 install-toolchain.sh 生成
+```
+
+## 为什么注入必须发生在 UserService 里
+
+`INJECT_EVENTS` 是 signature 级权限，只发给 shell(2000)、root(0)、system(1000)。App 主进程即便拿到 Shizuku 授权也只是「能指挥 shell 替它干活」，真正调用 `injectInputEvent` 的必须是 shell 进程本身 —— 所以注入代码放在 `UserService`，主进程只负责算坐标、发 binder 调用。
+
+`UserService` 由 Shizuku 用 `app_process` 拉起，因此 hidden API（`InputManager#injectInputEvent`、`MotionEvent#setButtonState`、`MotionEvent#setAxisValue`）不受限制。
+
+## 构建
+
+```bash
+cd work/2026-12-04-fold8-touchpad
+
+# 1. 工具链（一次性，Gradle 8.13 + cmdline-tools，约 275MB 下载）
+bash tools/install-toolchain.sh
+bash tools/install-sdk.sh        # platform-tools + platforms;android-36 + build-tools;36.0.0
+
+# 2. 编译（本地只在 tools/ 下有 gradle，没生成 wrapper jar）
+W="$(cygpath -w "$PWD")"
+GRADLE_USER_HOME="$W\\.gradle-home" \
+GRADLE_OPTS="-Djava.io.tmpdir=$W\\tmp\\gradle" \
+tools/gradle-8.13/bin/gradle assembleDebug --no-daemon
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+
+踩过的坑（下次直接照做）：
+
+- **MSYS 路径不能直接喂给 JVM**：`$PWD` 是 `/c/Users/...`，Java 侧会解析成 `C:\c\Users\...` 并报 `Failed to create parent directory 'C:\c'`；也会让 `native-platform.dll` 加载失败。凡是要传给 Java 的路径（`GRADLE_USER_HOME`、`ANDROID_HOME`、`-Djava.io.tmpdir`）一律 `cygpath -w`。
+- **sdkmanager 写 `C:\Users\<u>\.android\cache` 会被沙箱拒**（`AccessDeniedException` → `Failed to download any source lists!`）。必须设 `ANDROID_USER_HOME` 到工作区内，`ANDROID_SDK_HOME` 不够。
+- **AGP 默认去 `~/.android/debug.keystore` 生成签名**，同样被沙箱拒（`AccessDeniedException: debug.keystore.lock`）。已改为工程内 `keystore/debug.keystore` + 自定义 `p0debug` signingConfig。
+- **AGP 8.13 默认要 build-tools 35.0.0**，没装会报 `Failed to find Build Tools revision 35.0.0`；已在 `app/build.gradle.kts` 显式 `buildToolsVersion = "36.0.0"`，并关掉 `android.builder.sdkDownload`（自动下载会撞上面的 `.android` 缓存拒绝）。
+- Gradle ↔ Kotlin daemon 偶发连不上（`Using fallback strategy: Compile without Kotlin daemon`），不影响编译。
+- `adb devices` 会自己起 server 并占住管道；要后台跑必须 detached，否则命令被提升成 job。
+
+## 构建状态（2026-12-04）
+
+`BUILD SUCCESSFUL`，产物：
+
+```
+app/build/outputs/apk/debug/app-debug.apk   2.4MB
+package: dev.recko.foldtouchpad   versionName 0.1.0-p0   compileSdk 36
+merged manifest 内含 rikka.shizuku.ShizukuProvider
+```
+
+尚未验证的部分：**没有真机连接**（`adb devices` 为空），`UserService` 能否以 uid 2000 起来、注入能否真正生效，都还没跑过。
+
+
+
+## 真机验证步骤
+
+1. 手机装 **Shizuku**（Play 商店或 GitHub），开发者选项里开「无线调试」，在 Shizuku 里配对并启动服务。
+2. 装 APK：`sdk/platform-tools/adb.exe install -r app/build/outputs/apk/debug/app-debug.apk`
+3. 打开 App，依次点：
+   - **1. 请求 Shizuku 授权** → 系统弹窗允许；
+   - **2. 绑定注入服务** → 日志出现 `UserService 已连接，远端 uid=2000`。**uid 必须是 2000**，若是 App 自己的 uid 说明 UserService 没被 shell 拉起，P0 即失败。
+4. 点 **5. 注入点击到目标按钮**：
+   - 通过 → 「测试目标按钮」计数器 +1，日志出现「目标按钮被点击」；
+   - 失败 → 日志显示 `injectInputEvent 返回 false` 或异常（多半是权限/uid 问题）。
+5. 点 **4. 注入 hover**：日志出现 `收到 hover (x, y)`，说明 generic motion 通道也通。
+
+### 判定
+
+| 现象 | 结论 |
+| --- | --- |
+| uid=2000 且注入点击生效 | P0 通过，进入 P1 |
+| uid=2000 但注入返回 false | 权限或事件构造问题，继续调（大概率 `setButtonState` / displayId） |
+| uid≠2000 | UserService 没起来，检查 Shizuku 版本与 `bindUserService` 调用方式 |
+| 绑定就抛异常 | Shizuku API 版本不匹配，核对 `dev.rikka.shizuku:api` 版本 |
+
+## P0 之后要修的事（已知）
+
+- `Injector` 目前每个事件一次 binder 往返，P1 要换成本地采样 + 合帧，避免 120Hz 输入被 IPC 拖慢。
+- 光标不会自己出现：注入绕过 InputReader 的 `PointerController`，系统不画指针。P2 必须自绘光标浮层。
+- 注入坐标是**屏幕绝对坐标**，P2 需要按折叠态/展开态、`DisplayCutout`、多窗口做边界钳制。
+- `MotionEvent#setAxisValue` / `setButtonState` 是反射调用，Android 18 若变动要有 fallback（P6）。
+
+## 风险
+
+- 三星 Auto Blocker 默认拦截侧载，安装前需在「设置 → 安全与应用」里临时放行；装完 App 会挂在「受限设置」里。
+- 无线调试重启后必须重连，Shizuku 每次重启都要重新激活 —— 这是方案 B 的固有代价，产品里要做「未激活」引导页。
+
+## 工具链现状（2026-12-04）
+
+- JDK 17.0.21（Temurin）已装；Gradle / Android SDK 原本缺失，由 `tools/install-toolchain.sh` 补齐。
+- 下载走 node fetch（沙箱内 curl 的 schannel 不可用），直连 7897 代理正常。
