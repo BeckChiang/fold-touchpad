@@ -52,4 +52,11 @@ interface ITouchInjector {
      * 只能让 shell 侧跑一次 dumpsys 再回答（实测一次约 30ms，1s 一次可接受）。
      */
     boolean shadeExpanded();
+
+    /**
+     * 以 shell uid 执行一条命令并返回输出（最多 64KB）。
+     * 用来绕开「后台应用不能拉起前台服务」的限制：
+     * `am start-foreground-service` 由 shell 发出时不受该限制。
+     */
+    String exec(String cmd);
 }

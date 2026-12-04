@@ -6,37 +6,58 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.Handler
+import android.os.Looper
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
-import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
  * 摇杆模式：只有一个圆，拖着里面的小圆点推光标，遮挡面积远小于整块触控板。
  *
- * 与触控板的区别：触控板是「位移映射位移」，摇杆是「位移映射速度」——
- * 推得越远光标跑得越快，松手立刻停（惯性只作用在滚动上，不作用在光标上）。
+ * 手感设计（按真机反馈调过三轮）：
+ * - **跟手**：除了按推杆程度给速度，还把「旋钮相对上一帧的位移」直接加到光标上
+ *   （[Listener.onKnobMove]），所以手指一动光标立刻动，不会先等速度累积。
+ * - **长按 = 按住拖动**，和触控板一致：长按 450ms 后进入拖拽，手指抬起才结束；
+ *   拖拽期间旋钮和光标都变样式，不再用「长按切换模式」那种开关式交互。
+ * - **死区 28%**：轻点、长按都不会误触发移动。
  */
 @SuppressLint("ViewConstructor")
 class JoystickView(context: Context) : View(context) {
 
     interface Listener {
-        /** vx/vy 归一化到 -1..1。 */
+        /** vx/vy 归一化到 -1..1（死区外重映射）。 */
         fun onVelocity(vx: Float, vy: Float)
+        /** 旋钮相对上一帧的像素位移，用来做「跟手」的直接位移。 */
+        fun onKnobMove(dx: Float, dy: Float)
+        /** 松手 / 取消 / 进死区。 */
         fun onStop()
         fun onTap()
-        /** 长按进入/退出拖拽，返回当前是否在拖拽。 */
-        fun onDragToggle(): Boolean
+        /** 长按到时间：开始按住拖动。 */
+        fun onJoyDragStart()
+        /** 手指抬起：结束拖动。 */
+        fun onJoyDragEnd()
     }
 
     var listener: Listener? = null
-    /** 圆环内外径的比例。 */
+
     private val knobRatio = 0.34f
-    /** 需要超过这个比例才认为在推。 */
-    private val deadZone = 0.12f
+    /** 需要超过这个比例才认为在推（真机手感：12% 太灵敏，点一下就跑）。 */
+    private val deadZone = 0.28f
     /** 推多远算推到底。 */
-    private val travel = 0.72f
+    private val travel = 0.9f
+    private val longPressMs = 450L
+    private val touchSlop = 12f * resources.displayMetrics.density
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val longPressRunnable = Runnable {
+        if (!moving && downTime != 0L) {
+            dragging = true
+            invalidate()
+            listener?.onJoyDragStart()
+        }
+    }
 
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -61,13 +82,13 @@ class JoystickView(context: Context) : View(context) {
 
     private var knobX = 0f
     private var knobY = 0f
+    private var lastKnobX = 0f
+    private var lastKnobY = 0f
     private var downTime = 0L
     private var moving = false
     private var dragging = false
-    private val touchSlop = 10f * resources.displayMetrics.density
 
     init {
-        // 板子自己不该把注入的鼠标事件再吃一遍。
         isClickable = true
     }
 
@@ -77,15 +98,24 @@ class JoystickView(context: Context) : View(context) {
         val radius = minOf(width, height) / 2f - 3f
         canvas.drawCircle(cx, cy, radius, fillPaint)
         canvas.drawCircle(cx, cy, radius, ringPaint)
+        if (dragging) {
+            // 拖拽态：外圈变橙，提示「现在在拖内容」
+            ringPaint.color = Color.argb(210, 255, 140, 90)
+            canvas.drawCircle(cx, cy, radius, ringPaint)
+            ringPaint.color = Color.argb(150, 255, 255, 255)
+            knobPaint.color = Color.argb(235, 255, 150, 100)
+        } else {
+            knobPaint.color = Color.argb(210, 255, 255, 255)
+        }
         canvas.drawCircle(cx + knobX, cy + knobY, radius * knobRatio, knobPaint)
         canvas.drawCircle(cx + knobX, cy + knobY, radius * knobRatio, knobRingPaint)
         if (dragging) {
-            val r = radius * 0.5f
-            arrowPaint.color = Color.argb(200, 255, 120, 90)
-            canvas.drawCircle(cx, cy, r, arrowPaint)
+            // 拖拽时中心画一个小方块，表示「按住了」
+            val s = radius * 0.16f
+            canvas.drawRect(cx - s, cy - s, cx + s, cy + s, arrowPaint)
         } else {
-            drawChevron(canvas, cx, cy - radius * 0.55f, true)
-            drawChevron(canvas, cx, cy + radius * 0.55f, false)
+            drawChevron(canvas, cx, cy - radius * 0.6f, true)
+            drawChevron(canvas, cx, cy + radius * 0.6f, false)
         }
     }
 
@@ -103,11 +133,14 @@ class JoystickView(context: Context) : View(context) {
     fun resetKnob() {
         knobX = 0f
         knobY = 0f
+        lastKnobX = 0f
+        lastKnobY = 0f
         dragging = false
         invalidate()
     }
 
     fun setDragging(value: Boolean) {
+        if (dragging == value) return
         dragging = value
         invalidate()
     }
@@ -126,34 +159,52 @@ class JoystickView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 downTime = System.currentTimeMillis()
                 moving = false
-                update(event.x - cx, event.y - cy, radius)
+                knobX = 0f
+                knobY = 0f
+                lastKnobX = 0f
+                lastKnobY = 0f
+                handler.postDelayed(longPressRunnable, longPressMs)
+                invalidate()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.x - cx
                 val dy = event.y - cy
-                if (hypot(dx, dy) > touchSlop) moving = true
+                if (hypot(dx, dy) > touchSlop) {
+                    moving = true
+                    handler.removeCallbacks(longPressRunnable)
+                }
                 update(dx, dy, radius)
                 return true
             }
             MotionEvent.ACTION_UP -> {
                 val held = System.currentTimeMillis() - downTime
-                if (!moving && held < 400) {
+                handler.removeCallbacks(longPressRunnable)
+                if (!moving && !dragging && held < longPressMs) {
                     listener?.onTap()
-                } else if (!moving && held >= 400) {
-                    dragging = listener?.onDragToggle() ?: false
                 }
+                if (dragging) listener?.onJoyDragEnd()
+                downTime = 0L
                 knobX = 0f
                 knobY = 0f
+                lastKnobX = 0f
+                lastKnobY = 0f
                 moving = false
+                dragging = false
                 listener?.onStop()
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPressRunnable)
+                if (dragging) listener?.onJoyDragEnd()
+                downTime = 0L
                 knobX = 0f
                 knobY = 0f
+                lastKnobX = 0f
+                lastKnobY = 0f
                 moving = false
+                dragging = false
                 listener?.onStop()
                 invalidate()
                 return true
@@ -172,15 +223,22 @@ class JoystickView(context: Context) : View(context) {
             knobX = dx
             knobY = dy
         }
+        val movedX = knobX - lastKnobX
+        val movedY = knobY - lastKnobY
+        lastKnobX = knobX
+        lastKnobY = knobY
         invalidate()
+
         val nx = knobX / limit
         val ny = knobY / limit
         val mag = hypot(nx, ny)
         if (mag < deadZone) {
+            // 死区内既不给速度也不给直接位移，否则轻点/长按都会带着光标跑
             listener?.onStop()
             return
         }
-        // 死区外重新映射到 0..1，避免手指刚离开中心就猛跳。
+        // 跟手：死区外的即时位移直接加到光标上
+        if (movedX != 0f || movedY != 0f) listener?.onKnobMove(movedX, movedY)
         val scaled = (mag - deadZone) / (1f - deadZone)
         val k = scaled / mag
         listener?.onVelocity(nx * k, ny * k)

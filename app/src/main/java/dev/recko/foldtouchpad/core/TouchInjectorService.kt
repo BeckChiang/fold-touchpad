@@ -61,4 +61,14 @@ class TouchInjectorService : ITouchInjector.Stub() {
     override fun status(): String = Injector.describe()
 
     override fun shadeExpanded(): Boolean = ShadeProbe.isExpanded()
+
+    override fun exec(cmd: String): String = try {
+        val process = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd))
+        val out = process.inputStream.bufferedReader().use { it.readText() }
+        val err = process.errorStream.bufferedReader().use { it.readText() }
+        process.waitFor()
+        (out + err).take(64_000)
+    } catch (e: Exception) {
+        "exec failed: " + e.javaClass.simpleName
+    }
 }

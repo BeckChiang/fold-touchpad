@@ -263,7 +263,8 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
         } else {
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         }
-        val marginPx = (12 * density).toInt()
+        // 摇杆贴太边不好按，整体往左挪一点；触控板保持小边距
+        val marginPx = ((if (profile.isJoystick) 44 else 12) * density).toInt()
 
         if (padParams == null) {
             padParams = WindowManager.LayoutParams().apply {
@@ -344,6 +345,10 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
     private fun setShadeGuard(on: Boolean) {
         if (shadeGuard == on) return
         shadeGuard = on
+        if (profile.isJoystick) {
+            // 摇杆尺寸小、压在通知栏上也不挡内容，保持可触摸才能继续移光标
+            return
+        }
         val host = padHost ?: return
         val lp = padParams ?: return
         if (imeMinimized) return
@@ -433,12 +438,14 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
                 val cursor = cursorView ?: return
                 if (kernel.running) {
                     cursor.moveTo(kernel.x, kernel.y)
+                    cursor.dragging = kernel.dragging
                     val idle = SystemClock.elapsedRealtime() - lastActivityAt
                     idleAlpha = if (idle > 3000L) 0.25f else 1f
                     cursor.contentAlpha = idleAlpha
                     // 摇杆是「速度映射」：每帧把归一化推杆量换算成屏幕位移喂给内核
                     if (joyVx != 0f || joyVy != 0f) {
-                        val speed = 1500f * (profile.scale / 2.4f) / 1000f * 16f
+                        // 满偏 ≈ 4200px/s（16ms 一帧约 70px），再乘用户可调的放大倍数
+                        val speed = 70f * (profile.scale / 2.4f)
                         kernel.pushDelta(joyVx * speed, joyVy * speed)
                         lastActivityAt = SystemClock.elapsedRealtime()
                     }
@@ -515,11 +522,23 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
         joyVy = 0f
     }
 
-    override fun onDragToggle(): Boolean {
-        val dragging = kernel.togglingDrag()
-        joyView?.setDragging(dragging)
-        log(if (dragging) "拖拽开始（摇杆）" else "拖拽结束（摇杆）")
-        return dragging
+    override fun onKnobMove(dx: Float, dy: Float) {
+        // 跟手：旋钮的即时位移直接推动光标，不等速度累积
+        kernel.pushDelta(dx * 1.6f, dy * 1.6f)
+        lastActivityAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onJoyDragStart() {
+        // 和触控板一致：长按 = 按住拖动，抬起才结束
+        kernel.beginDrag()
+        joyView?.setDragging(true)
+        log("拖拽开始（摇杆长按）")
+    }
+
+    override fun onJoyDragEnd() {
+        kernel.endDrag()
+        joyView?.setDragging(false)
+        log("拖拽结束（摇杆松手）")
     }
 
     /** 手指位移像素累计到一「格」才发一次滚轮事件；正数 = 手指向下 = 内容向下。 */

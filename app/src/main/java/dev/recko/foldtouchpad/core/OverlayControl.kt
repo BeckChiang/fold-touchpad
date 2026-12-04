@@ -48,7 +48,14 @@ object OverlayControl {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 e is ForegroundServiceStartNotAllowedException
             ) {
-                launchControlActivity(context, PointerOverlayService.ACTION_START)
+                // 首选：借 shell uid 起服务（不碰任务栈，用户 App 不会被挤到后台）
+                val viaShell = ShizukuShell.exec(
+                    context,
+                    "am start-foreground-service -n " +
+                        "${context.packageName}/${PointerOverlayService::class.java.name} " +
+                        "-a ${PointerOverlayService.ACTION_START}",
+                )
+                if (!viaShell) launchControlActivity(context, PointerOverlayService.ACTION_START)
             } else {
                 // 其它运行时异常（比如服务类找不到）直接抛出，让调用方能看见
                 if (!launchControlActivity(context, PointerOverlayService.ACTION_START)) throw e

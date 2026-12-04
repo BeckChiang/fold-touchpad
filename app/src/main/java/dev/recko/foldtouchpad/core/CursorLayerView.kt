@@ -39,6 +39,14 @@ class CursorLayerView(context: Context) : View(context) {
     var cursorY: Float = -1000f
         private set
 
+    /** 拖拽中：在光标右下方补一个小方块，提示「当前按住的是鼠标左键」。 */
+    var dragging: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidateCursor()
+        }
+
     var style: CursorStyle = CursorStyle.ARROW
         set(value) {
             field = value
@@ -114,6 +122,15 @@ class CursorLayerView(context: Context) : View(context) {
                 val inner = Paint(fill).apply { color = Color.BLACK; alpha = a }
                 canvas.drawCircle(x, y, size * 0.3f, inner)
             }
+        }
+
+        if (dragging) {
+            val bx = x + size * 1.5f
+            val by = y + size * 1.5f
+            val half = size * 0.45f
+            fill.alpha = a
+            canvas.drawRect(bx - half, by - half, bx + half, by + half, fill)
+            canvas.drawRect(bx - half, by - half, bx + half, by + half, outline)
         }
     }
 
