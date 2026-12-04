@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 图标底色：深中性灰蓝，两种桌面上都稳 -->
+    <color name="ic_launcher_background">#1E2430</color>
+</resources>

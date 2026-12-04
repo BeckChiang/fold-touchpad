@@ -60,6 +60,12 @@ class TouchInjectorService : ITouchInjector.Stub() {
 
     override fun status(): String = Injector.describe()
 
+    override fun setTargetUid(uid: Int) {
+        Injector.setTargetUid(uid)
+    }
+
+    override fun supportsTarget(): Boolean = Injector.supportsTarget()
+
     override fun shadeExpanded(): Boolean = ShadeProbe.isExpanded()
 
     override fun exec(cmd: String): String = try {

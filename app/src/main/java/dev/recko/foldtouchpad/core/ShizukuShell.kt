@@ -42,7 +42,7 @@ object ShizukuShell {
         )
             .daemon(false)
             .processNameSuffix("shell")
-            .version(5)
+            .version(6)
             .debuggable(false)
 
         var stub: ITouchInjector? = null

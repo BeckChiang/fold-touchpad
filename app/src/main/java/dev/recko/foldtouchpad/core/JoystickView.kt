@@ -90,6 +90,8 @@ class JoystickView(context: Context) : View(context) {
     private var downTime = 0L
     private var moving = false
     private var dragging = false
+    /** 本次按下是否落在中间圆点上：空白区域按下只吞掉事件，不移动、不点击。 */
+    private var grabbed = false
 
     init {
         isClickable = true
@@ -160,6 +162,14 @@ class JoystickView(context: Context) : View(context) {
         val radius = minOf(width, height) / 2f
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // 只有按在中间圆点（含一点容差）上才算抓住；按在空白处什么都不做，
+                // 免得瞄准时手指擦到边缘就把光标推走。
+                val grabRadius = radius * knobRatio * 1.45f + 6f * resources.displayMetrics.density
+                grabbed = hypot(event.x - cx, event.y - cy) <= grabRadius
+                if (!grabbed) {
+                    downTime = 0L
+                    return true
+                }
                 downTime = System.currentTimeMillis()
                 moving = false
                 knobX = 0f
@@ -171,6 +181,7 @@ class JoystickView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (!grabbed) return true
                 val dx = event.x - cx
                 val dy = event.y - cy
                 if (hypot(dx, dy) > touchSlop) {
@@ -183,10 +194,11 @@ class JoystickView(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 val held = System.currentTimeMillis() - downTime
                 handler.removeCallbacks(longPressRunnable)
-                if (!moving && !dragging && held < longPressMs) {
+                if (grabbed && !moving && !dragging && held < longPressMs) {
                     listener?.onTap()
                 }
-                if (dragging) listener?.onJoyDragEnd()
+                if (grabbed && dragging) listener?.onJoyDragEnd()
+                grabbed = false
                 downTime = 0L
                 knobX = 0f
                 knobY = 0f
@@ -200,7 +212,8 @@ class JoystickView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPressRunnable)
-                if (dragging) listener?.onJoyDragEnd()
+                if (grabbed && dragging) listener?.onJoyDragEnd()
+                grabbed = false
                 downTime = 0L
                 knobX = 0f
                 knobY = 0f

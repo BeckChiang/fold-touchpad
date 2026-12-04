@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用图标前景：一块圆角触控板 + 一个指针箭头。
+     108dp 画布，安全区 66dp（自适应图标规范），所有图形落在 24..84 之间。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 触控板：圆角矩形描边 -->
+    <path
+        android:pathData="M32,40 L76,40 A10,10 0 0 1 86,50 L86,70 A10,10 0 0 1 76,80 L32,80 A10,10 0 0 1 22,70 L22,50 A10,10 0 0 1 32,40 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5"
+        android:strokeAlpha="0.92"
+        android:fillColor="#33FFFFFF" />
+
+    <!-- 指针箭头（略偏右下，像在板上移动） -->
+    <path
+        android:pathData="M50,48 L50,76 L57,69 L62,80 L68,77 L63,66 L72,65 Z"
+        android:fillColor="#FFFFFF" />
+</vector>

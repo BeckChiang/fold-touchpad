@@ -59,4 +59,10 @@ interface ITouchInjector {
      * `am start-foreground-service` 由 shell 发出时不受该限制。
      */
     String exec(String cmd);
+
+    /** 目标 uid：>0 时用 injectInputEventToTarget 直接投给该 App，绕开自己的覆盖窗 */
+    void setTargetUid(int uid);
+
+    /** 当前设备是否支持 injectInputEventToTarget */
+    boolean supportsTarget();
 }

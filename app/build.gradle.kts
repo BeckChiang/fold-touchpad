@@ -23,8 +23,8 @@ android {
         applicationId = "dev.recko.foldtouchpad"
         minSdk = 31
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.7.0-p5"
+        versionCode = 11
+        versionName = "0.8.0-p6"
     }
 
     buildFeatures {

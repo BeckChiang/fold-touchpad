@@ -311,13 +311,22 @@ class P2Activity : Activity() {
     private fun sectionTitle(text: String) = TextView(this).apply {
         this.text = text
         textSize = 13f
-        setPadding(0, dp(12), 0, dp(4))
+        setTextColor(android.graphics.Color.parseColor("#4A5058"))
+        letterSpacing = 0.04f
+        setPadding(dp(2), dp(16), 0, dp(6))
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     }
 
     private fun button(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         isAllCaps = false
+        textSize = 13.5f
+        setTextColor(android.graphics.Color.parseColor("#22262B"))
+        background = getDrawable(R.drawable.bg_button)
+        minHeight = 0
+        minimumHeight = 0
+        setPadding(dp(10), dp(11), dp(10), dp(11))
+        stateListAnimator = null
         setOnClickListener { onClick() }
     }
 

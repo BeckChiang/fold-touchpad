@@ -31,6 +31,14 @@ object Injector {
     @Volatile
     private var injectMethod: Method? = null
 
+    /** injectInputEventToTarget(InputEvent, mode, uid)：直接投给指定 App，绕开自己的覆盖窗 */
+    private var targetMethod: Method? = null
+
+    private var targetInstance: Any? = null
+
+    /** 目标 App 的 uid；<=0 表示走普通 injectInputEvent */
+    @Volatile private var targetUid = -1
+
     @Volatile
     private var setButtonStateMethod: Method? = null
 
@@ -63,6 +71,10 @@ object Injector {
             if (inst != null) {
                 instance = inst
                 injectMethod = m
+                targetMethod = runCatching {
+                    c.getDeclaredMethod("injectInputEventToTarget", InputEvent::class.java, intType, intType)
+                        .also { it.isAccessible = true }
+                }.getOrNull()
                 entryPoint = "InputManagerGlobal"
             }
         }.onFailure { lastError = "A/InputManagerGlobal: ${it.javaClass.simpleName}: ${it.message}" }
@@ -94,6 +106,11 @@ object Injector {
                 if (svc != null) {
                     instance = svc
                     injectMethod = svc.javaClass.getMethod("injectInputEvent", InputEvent::class.java, intType)
+                    targetMethod = runCatching {
+                        svc.javaClass.getMethod(
+                            "injectInputEventToTarget", InputEvent::class.java, intType, intType
+                        )
+                    }.getOrNull()
                     entryPoint = "IInputManager"
                 }
             }.onFailure { lastError = "C/IInputManager: ${it.javaClass.simpleName}: ${it.message}" }
@@ -107,11 +124,52 @@ object Injector {
         setAxisValueMethod = runCatching {
             MotionEvent::class.java.getDeclaredMethod("setAxisValue", intType, floatType).also { it.isAccessible = true }
         }.getOrNull()
+
+        resolveTarget()
         return true
     }
 
     fun describe(): String =
         "uid=${android.os.Process.myUid()} entry=${entryPoint ?: "未解析"} err=${lastError ?: "无"}"
+
+    /** 指定注入目标 App（uid）。>0 时优先走 injectInputEventToTarget，事件不经过我们的覆盖窗。 */
+    fun setTargetUid(uid: Int) {
+        targetUid = uid
+    }
+
+    fun supportsTarget(): Boolean {
+        if (!resolve()) return false
+        return targetMethod != null
+    }
+
+    /**
+     * 找 injectInputEventToTarget(InputEvent, mode, targetUid)。
+     * 注意：InputManagerGlobal 上没有这个方法，真正的实现在 IInputManager 的 binder proxy 上，
+     * 所以必须单独拿一份 proxy 实例来调用，不能复用 injectInputEvent 的实例。
+     */
+    @Synchronized
+    private fun resolveTarget() {
+        if (targetMethod != null) return
+        runCatching {
+            val m = instance!!.javaClass.getMethod("injectInputEventToTarget", InputEvent::class.java, intType, intType)
+            targetInstance = instance
+            targetMethod = m
+        }.onFailure {
+            runCatching {
+                val sm = Class.forName("android.os.ServiceManager")
+                val binder = sm.getDeclaredMethod("getService", String::class.java)
+                    .also { it.isAccessible = true }.invoke(null, "input")
+                val stub = Class.forName("android.hardware.input.IInputManager\$Stub")
+                val svc = stub.getDeclaredMethod("asInterface", Class.forName("android.os.IBinder"))
+                    .also { it.isAccessible = true }.invoke(null, binder)
+                val m = svc!!.javaClass.getMethod(
+                    "injectInputEventToTarget", InputEvent::class.java, intType, intType
+                )
+                targetInstance = svc
+                targetMethod = m
+            }.onFailure { lastError = "target: ${it.javaClass.simpleName}: ${it.message}" }
+        }
+    }
 
     /** mode 0 = INJECT_INPUT_EVENT_MODE_ASYNC */
     private fun send(event: MotionEvent, mode: Int = 0): Boolean {
@@ -121,7 +179,13 @@ object Injector {
             return false
         }
         return try {
-            (injectMethod!!.invoke(instance, event, mode) as? Boolean) ?: false
+            val target = targetUid
+            val tm = targetMethod
+            if (target > 0 && tm != null) {
+                (tm.invoke(targetInstance, event, mode, target) as? Boolean) ?: false
+            } else {
+                (injectMethod!!.invoke(instance, event, mode) as? Boolean) ?: false
+            }
         } catch (t: Throwable) {
             lastError = "inject: ${t.javaClass.simpleName}: ${t.message}"
             false

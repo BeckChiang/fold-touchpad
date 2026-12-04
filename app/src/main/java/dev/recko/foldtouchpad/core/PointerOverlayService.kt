@@ -19,6 +19,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.widget.LinearLayout
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
@@ -39,7 +40,7 @@ import java.util.concurrent.TimeUnit
  * 注入本身仍然发生在 Shizuku UserService（shell uid 2000），本服务只算坐标、发 binder 指令。
  * 触摸区位置/尺寸/透明度用 [Extra] 传进来，方便后续做预设。
  */
-class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener {
+class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener, ScrollRailView.Listener {
 
     companion object {
         private const val TAG = "FTP"
@@ -70,6 +71,17 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
     private lateinit var windowManager: WindowManager
     private var padView: PadView? = null
     private var joyView: JoystickView? = null
+    private var railView: ScrollRailView? = null
+
+    /** 摇杆容器只建一次，重复 start / 改参数时复用，避免 addView 到未挂载的容器 */
+    private var joyHost: LinearLayout? = null
+
+    /** 当前显示中的模式，用来判断要不要换窗口 */
+    private var shownMode: String? = null
+
+    /** 注入放到独立线程上：在 onTouchEvent 里同步注入会打断正在进行的触摸序列 */
+    private var injectThread: android.os.HandlerThread? = null
+    private var injectHandler: android.os.Handler? = null
     private var cursorView: CursorLayerView? = null
     private var padParams: WindowManager.LayoutParams? = null
     /** 当前挂在窗口上的那块板（触控板或摇杆）。 */
@@ -111,7 +123,7 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
             .daemon(false)
             .processNameSuffix("inject")
             .debuggable(BuildConfig.DEBUG)
-            .version(5)
+            .version(6)
     }
 
     private val connection = object : ServiceConnection {
@@ -120,7 +132,8 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
             injector = stub
             bound = stub != null
             val uid = runCatching { stub?.ping() }.getOrDefault(-1)
-            log("UserService 已连接，远端 uid=$uid")
+            targetInject = runCatching { stub?.supportsTarget() == true }.getOrDefault(false)
+            log("UserService 已连接，远端 uid=$uid，定向注入=${if (targetInject) "可用" else "回退让位"}")
             if (uid != 2000) log("警告：uid 不是 2000，注入会失败")
         }
 
@@ -146,6 +159,7 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
         else "浮层运行 · uid=${if (bound) 2000 else "未连接"} · ${kernel.stats()}"
 
     override fun onCreate() {
+        ensureInjectThread()
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val metrics = windowManager.currentWindowMetrics.bounds
@@ -205,6 +219,9 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
 
     override fun onDestroy() {
         stopCursorTicker()
+        injectThread?.quitSafely()
+        injectThread = null
+        injectHandler = null
         runCatching { Shizuku.removeBinderReceivedListener(binderReceived) }
         runCatching { Shizuku.removeBinderDeadListener(binderDead) }
         if (bound) runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
@@ -222,6 +239,15 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
     // ---------------- 浮层 ----------------
 
     private fun showOverlays(widthRatio: Float, heightRatio: Float, bottomDp: Float, scale: Float) {
+        // 换模式（摇杆 <-> 触控板）时窗口内容完全不同，必须摘掉重建，不能 updateViewLayout
+        if (shownMode != null && shownMode != profile.mode) {
+            padHost?.let { runCatching { windowManager.removeView(it) } }
+            padHost = null
+            padParams = null
+            joyHost = null
+            log("切换操作模式：${if (profile.isJoystick) "摇杆" else "触控板"}")
+        }
+        shownMode = profile.mode
         val metrics = windowManager.currentWindowMetrics.bounds
         val screenW = metrics.width()
         val screenH = metrics.height()
@@ -230,9 +256,11 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
         val padW: Int
         val padH: Int
         if (profile.isJoystick) {
-            // 摇杆：小圆，固定 168dp，尽量减少遮挡
+            // 摇杆：小圆 168dp + 左边一条 26dp 滚动条，整体仍然很省地方
             val size = (168 * density).toInt().coerceAtMost((screenW * 0.45f).toInt())
-            padW = size
+            val railW = (26 * density).toInt()
+            val gapW = (8 * density).toInt()
+            padW = railW + gapW + size
             padH = size
             if (joyView == null) {
                 joyView = JoystickView(this).apply {
@@ -240,7 +268,20 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
                     deadZone = profile.deadZone
                 }
             }
-            padHost = joyView
+            if (railView == null) {
+                railView = ScrollRailView(this).apply { listener = this@PointerOverlayService }
+            }
+            val host = joyHost ?: LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.BOTTOM
+                railView?.let { addView(it, LinearLayout.LayoutParams(railW, size).apply { marginEnd = gapW }) }
+                joyView?.let { addView(it, LinearLayout.LayoutParams(size, size)) }
+            }.also { joyHost = it }
+            // 尺寸随屏幕/参数变化时同步子 view 的 LayoutParams
+            railView?.layoutParams = LinearLayout.LayoutParams(railW, size).apply { marginEnd = gapW }
+            joyView?.layoutParams = LinearLayout.LayoutParams(size, size)
+            joyView?.deadZone = profile.deadZone
+            padHost = host
         } else {
             padW = (screenW * widthRatio).toInt()
             padH = (screenH * heightRatio).toInt()
@@ -269,6 +310,20 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
         }
         // 摇杆贴太边不好按，整体往左挪一点；触控板保持小边距
         val marginPx = ((if (profile.isJoystick) 60 else 12) * density).toInt()
+
+        if (padHost?.isAttachedToWindow == true) {
+            // 已经在显示：只调整尺寸/位置，绝不重复 addView
+            padParams?.let {
+                it.gravity = gravity
+                it.width = padW
+                it.height = padH
+                it.x = if (profile.rightAligned) marginPx else 0
+                it.y = (bottomDp * density).toInt()
+                runCatching { windowManager.updateViewLayout(padHost!!, it) }
+            }
+            refreshPadRect(screenW, screenH, padW, padH)
+            return
+        }
 
         if (padParams == null) {
             padParams = WindowManager.LayoutParams().apply {
@@ -369,6 +424,40 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
         log(if (on) "通知栏展开，触控板暂时让位" else "通知栏收起，触控板已恢复")
     }
 
+    // 注入目标：把事件直接投给前台 App 的 uid，事件就不会落到我们自己的覆盖窗上，
+    // 也就不需要再翻窗口 flags（翻 flags 会打断正在进行的触摸序列，滚动会断流）。
+    /** UserService 是否支持 injectInputEventToTarget（支持就不再翻窗口 flags） */
+    private var targetInject = false
+
+    private var cachedTargetUid = -1
+    private var cachedTargetAt = 0L
+
+    private fun ensureInjectThread() {
+        if (injectHandler == null) {
+            val t = android.os.HandlerThread("pad-inject")
+            t.start()
+            injectThread = t
+            injectHandler = android.os.Handler(t.looper)
+        }
+    }
+
+    private fun targetUid(): Int {
+        val now = SystemClock.uptimeMillis()
+        if (now - cachedTargetAt < 800L) return cachedTargetUid
+        cachedTargetAt = now
+        cachedTargetUid = try {
+            val pkg = AutoSwitch.foregroundPackage(this)
+            when {
+                pkg == null -> -1
+                pkg == packageName -> android.os.Process.myUid()
+                else -> packageManager.getApplicationInfo(pkg, 0).uid
+            }
+        } catch (t: Throwable) {
+            -1
+        }
+        return cachedTargetUid
+    }
+
     private fun insidePad(x: Float, y: Float): Boolean =
         padRect.contains(x.toInt(), y.toInt())
 
@@ -416,7 +505,7 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
 
     private fun applyPadTouchable(touchable: Boolean) {
         val lp = padParams ?: return
-        val view = padView ?: return
+        val view = padHost ?: return
         lp.flags = if (touchable) {
             lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         } else {
@@ -430,6 +519,7 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
         cursorView?.let { runCatching { windowManager.removeView(it) } }
         padView = null
         joyView = null
+        railView = null
         padHost = null
         cursorView = null
         padParams = null
@@ -553,6 +643,29 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
     private var scrollRest = 0f
     private val scrollStepPx = 22f
 
+    // ---------------- 摇杆旁的滚动条 ----------------
+
+    override fun onRailScroll(dy: Float) {
+        scrollRest += dy
+        val step = scrollStepPx
+        if (scrollRest <= -step || scrollRest >= step) {
+            val dir = if (scrollRest >= step) 1f else -1f
+            var count = 0
+            while ((if (dir > 0) scrollRest >= step else scrollRest <= -step) && count < 24) {
+                scrollRest -= dir * step
+                count++
+            }
+            val x = kernel.x
+            val y = kernel.y
+            injectHandler?.post {
+                repeat(count) { kernel.wheel(dir) }
+            }
+            log("滚动 $count 格（轨道）@(${x.toInt()}, ${y.toInt()})")
+        }
+    }
+
+    override fun onRailStop() = Unit
+
     override fun onScroll(dy: Float) {
         lastActivityAt = SystemClock.elapsedRealtime()
         // dy = 手指位移（正=向下）。拖动语义：手指上滑 → 内容上移 → wheel(+1)
@@ -633,7 +746,13 @@ class PointerOverlayService : Service(), PadView.Listener, JoystickView.Listener
         private fun call(label: String, x: Float, y: Float, block: (ITouchInjector) -> Boolean): Boolean {
             val stub = injector ?: return false
             return try {
-                bypassPad(x, y) { block(stub) }
+                if (targetInject) {
+                    // 定向投递：事件直接给前台 App，覆盖窗收不到，触摸序列不会被打断
+                    stub.setTargetUid(targetUid())
+                    block(stub)
+                } else {
+                    bypassPad(x, y) { block(stub) }
+                }
             } catch (t: Throwable) {
                 log("$label 异常：${t.javaClass.simpleName}: ${t.message}")
                 false
