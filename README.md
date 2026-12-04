@@ -1,11 +1,14 @@
 # 折叠触控板 · P0 注入尖刺
 
+[![build](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml/badge.svg)](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml)
+
+仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P0 未验证（无真机）**
+
 目标：在 **Galaxy Z Fold8 Ultra** 上证明「第三方 App 能通过 Shizuku（shell uid）把 `SOURCE_MOUSE` 事件注入系统输入链路」。P0 不通，整个项目按约定直接停止，不做无障碍降级。
 
 ## 结构
 
 ```
-work/2026-12-04-fold8-touchpad/
 ├── app/
 │   ├── build.gradle.kts                     # minSdk 31 / compileSdk 36，aidl + buildConfig
 │   └── src/main/
@@ -32,7 +35,7 @@ work/2026-12-04-fold8-touchpad/
 ## 构建
 
 ```bash
-cd work/2026-12-04-fold8-touchpad
+# 在仓库根目录执行
 
 # 1. 工具链（一次性，Gradle 8.13 + cmdline-tools，约 275MB 下载）
 bash tools/install-toolchain.sh
@@ -96,6 +99,19 @@ merged manifest 内含 rikka.shizuku.ShizukuProvider
 - 光标不会自己出现：注入绕过 InputReader 的 `PointerController`，系统不画指针。P2 必须自绘光标浮层。
 - 注入坐标是**屏幕绝对坐标**，P2 需要按折叠态/展开态、`DisplayCutout`、多窗口做边界钳制。
 - `MotionEvent#setAxisValue` / `setButtonState` 是反射调用，Android 18 若变动要有 fallback（P6）。
+
+## CI 与发版（App 内更新的地基）
+
+`.github/workflows/build.yml`：
+
+- push 到 `main` → 只跑 `gradle assembleDebug` 验证能编译，产物作为 workflow artifact。
+- 打 `v*` tag → 额外创建 GitHub Release，把 `app-debug.apk` 挂成 Release asset。这个 asset 的固定下载地址就是后续 App 内更新的拉取源。
+
+```bash
+git tag v0.1.0-p0 && git push origin v0.1.0-p0
+```
+
+**签名坑（做更新前必须先定）**：CI 上没有 `keystore/debug.keystore`，会退回 AGP 临时 debug key，每次 runner 的签名都不同；本机编的 APK 又是另一个 key。同一台手机上换签名覆盖安装会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。所以「App 内更新」正式落地前，得把发布签名固定下来：把 keystore 放进 GitHub Secrets（`KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`），workflow 里解码后交给 `signingConfigs.release`。
 
 ## 风险
 
