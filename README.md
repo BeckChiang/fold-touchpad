@@ -134,7 +134,24 @@ hover 事件 `injectInputEvent` 返回 true，但 Activity 的 `dispatchGenericM
 git tag v0.1.0-p0 && git push origin v0.1.0-p0
 ```
 
-**签名坑（做更新前必须先定）**：CI 上没有 `keystore/debug.keystore`，会退回 AGP 临时 debug key，每次 runner 的签名都不同；本机编的 APK 又是另一个 key。同一台手机上换签名覆盖安装会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。所以「App 内更新」正式落地前，得把发布签名固定下来：把 keystore 放进 GitHub Secrets（`KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`），workflow 里解码后交给 `signingConfigs.release`。
+## 签名（已固定，2026-12-04）
+
+本地与 CI 用**同一把 key**，签名一致 → `adb install -r` 覆盖安装和「App 内更新」都成立。
+
+| 项 | 值 |
+| --- | --- |
+| keystore | `keystore/foldtouchpad.jks`（本地，已在 .gitignore） |
+| 别名 | `foldtouchpad`，RSA 4096，有效期 30 年 |
+| 证书 | `CN=BeckChiang, O=fold-touchpad, C=CN` |
+| SHA-256 | `71771ea58b2ab241d7b021d6db3dbd80bcac20042cbce0992167cef9929df4ca` |
+| 口令来源 | `keystore/keystore.properties`（本地）／GitHub Secrets（CI） |
+
+CI 侧 secrets 已配置：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`。
+workflow 在 `Build debug APK` 之前把 keystore 还原到 `keystore/foldtouchpad.jks` 并写 `keystore.properties`；
+没有 `KEYSTORE_BASE64` 时**直接失败**，不再退回临时 debug key（否则更新链路会悄悄坏掉）。
+`app/build.gradle.kts` 读不到签名材料时同样退回 AGP 自动 debug key，仅用于没有 secrets 的本地试编。
+
+升级已装旧签名的包必须先卸一次：`adb uninstall dev.recko.foldtouchpad`。
 
 ## 风险
 

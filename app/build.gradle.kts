@@ -1,10 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-// 本机调试签名（keystore/ 不进仓库）。CI 上没有这个文件，就退回 AGP 自动生成的 debug key。
-val localDebugKeystore = rootProject.file("keystore/debug.keystore")
+// 统一签名：本地读 keystore/keystore.properties（keytool 生成，不进仓库），
+// CI 由 workflow 从 GitHub Secrets 还原同一份 key + properties。
+// 这样本地 adb 装的包和 CI 产出的包签名一致，覆盖安装与「App 内更新」才成立。
+val signingPropsFile = rootProject.file("keystore/keystore.properties")
+val releaseKeyStore = rootProject.file("keystore/foldtouchpad.jks")
+val signingProps = Properties()
+if (signingPropsFile.exists()) signingPropsFile.inputStream().use { signingProps.load(it) }
+val hasSigning = releaseKeyStore.exists() && signingProps.getProperty("storePassword") != null
 
 android {
     namespace = "dev.recko.foldtouchpad"
@@ -25,24 +33,23 @@ android {
     }
 
     signingConfigs {
-        if (localDebugKeystore.exists()) {
-            create("p0debug") {
-                storeFile = localDebugKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
+        if (hasSigning) {
+            create("app") {
+                storeFile = releaseKeyStore
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
             }
         }
     }
 
     buildTypes {
         debug {
-            if (localDebugKeystore.exists()) {
-                signingConfig = signingConfigs.getByName("p0debug")
-            }
+            if (hasSigning) signingConfig = signingConfigs.getByName("app")
         }
         release {
             isMinifyEnabled = false
+            if (hasSigning) signingConfig = signingConfigs.getByName("app")
         }
     }
 
