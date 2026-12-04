@@ -101,6 +101,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        android.util.Log.i(
+            "FTP",
+            "MainActivity 被拉起 action=${intent?.action} flags=${intent?.flags} referrer=${referrer}"
+        )
         setContentView(buildUi())
 
         Shizuku.addBinderReceivedListener(binderReceivedListener)

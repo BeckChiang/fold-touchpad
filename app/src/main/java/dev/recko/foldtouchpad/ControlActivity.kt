@@ -19,6 +19,11 @@ class ControlActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        android.util.Log.i(
+            "FTP",
+            "ControlActivity 被拉起 action=${intent?.action} flags=${intent?.flags} " +
+                "cmp=${intent?.component?.flattenToShortString()} referrer=${referrer}"
+        )
         // Theme.NoDisplay 要求在任何绘制之前结束，否则会抛 IllegalStateException；
         // 同时这样它不会抢走当前 App 的前台，避免「一开关就把正在用的软件关掉」的观感。
         finishAndRemoveTask()

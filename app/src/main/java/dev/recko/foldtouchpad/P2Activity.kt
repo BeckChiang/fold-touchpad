@@ -253,6 +253,29 @@ class P2Activity : Activity() {
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         root.addView(alignRow)
 
+        root.addView(sectionTitle("预设（同一块屏存多套参数，随时切换）"))
+        for (slot in 0 until PadProfile.SLOTS) {
+            val slotRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val filled = PadProfile.hasSlot(this, profileKey, slot)
+            slotRow.addView(button("存到 ${PadProfile.slotLabel(slot)}") {
+                persist()
+                PadProfile.saveSlot(this, profileKey, slot, profile)
+                logView.append("已存 ${PadProfile.slotLabel(slot)}（${PadProfile.labelFor(profileKey)}）\n")
+                recreate()
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            slotRow.addView(button(if (filled) "应用 ${PadProfile.slotLabel(slot)}" else "${PadProfile.slotLabel(slot)}（空）") {
+                val saved = PadProfile.loadSlot(this, profileKey, slot)
+                if (saved == null) {
+                    logView.append("${PadProfile.slotLabel(slot)} 还是空的，先「存到」它\n")
+                } else {
+                    PadProfile.save(this, profileKey, saved)
+                    logView.append("已应用 ${PadProfile.slotLabel(slot)}（${PadProfile.labelFor(profileKey)}）\n")
+                    recreate()
+                }
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            root.addView(slotRow)
+        }
+
         root.addView(sectionTitle("光标样式"))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         CursorStyle.entries.forEach { style ->

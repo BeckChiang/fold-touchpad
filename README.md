@@ -2,7 +2,7 @@
 
 [![build](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml/badge.svg)](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml)
 
-仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P4（摇杆模式 / 黑名单 / 键盘与通知栏避让）** · 最新包 `0.6.3-p4`
+仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P5（预设槽 + 黑名单自动启停）· 最新包 `0.7.0-p5`**
 
 目标：在 **Galaxy Z Fold8 Ultra** 上做一块「虚拟触控板」——手指在浮层上滑动，Shizuku（shell uid）把 `SOURCE_MOUSE` 事件注入系统输入链路，屏幕任意位置的光标随之移动、点击、拖拽、滚动。P0 不通原计划直接停项，实测已通过；P1 注入内核、P2 浮层手势均已在真机验证。
 

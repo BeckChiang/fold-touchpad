@@ -69,5 +69,63 @@ data class PadProfile(
                 .putBoolean("v2_${key}_right", profile.rightAligned)
                 .apply()
         }
+
+        // ---- 预设槽：同一块屏上存多套参数，随时切换（P5） ---------------------
+
+        /**
+         * 预设槽位数量。三套够用：标准、小一点贴边、手大用的大摇杆。
+         * 槽位内容整份序列化成一行字符串，所以加减字段不用改键名。
+         */
+        const val SLOTS = 3
+
+        fun slotLabel(slot: Int): String = "预设 ${slot + 1}"
+
+        private fun slotKey(key: String, slot: Int) = "slot_${key}_$slot"
+
+        /** 把当前参数存进某个槽位。 */
+        fun saveSlot(context: Context, key: String, slot: Int, profile: PadProfile) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(slotKey(key, slot), encode(profile))
+                .apply()
+        }
+
+        /** 读某个槽位；没存过返回 null。 */
+        fun loadSlot(context: Context, key: String, slot: Int): PadProfile? {
+            val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(slotKey(key, slot), null) ?: return null
+            return decode(raw)
+        }
+
+        fun hasSlot(context: Context, key: String, slot: Int): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(slotKey(key, slot))
+
+        fun clearSlot(context: Context, key: String, slot: Int) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(slotKey(key, slot)).apply()
+        }
+
+        /** 一行 JSON 化的编码；字段少，手写比引依赖省事。 */
+        private fun encode(p: PadProfile): String = listOf(
+            p.heightRatio, p.widthRatio, p.bottomDp, p.scale, p.stripRatio,
+            p.inertia, p.deadZone, p.cursorStyleKey, p.mode, p.rightAligned
+        ).joinToString("|")
+
+        private fun decode(raw: String): PadProfile? {
+            val f = raw.split("|")
+            if (f.size < 10) return null
+            val d = PadProfile()
+            return PadProfile(
+                heightRatio = f[0].toFloatOrNull() ?: d.heightRatio,
+                widthRatio = f[1].toFloatOrNull() ?: d.widthRatio,
+                bottomDp = f[2].toIntOrNull() ?: d.bottomDp,
+                scale = f[3].toFloatOrNull() ?: d.scale,
+                stripRatio = f[4].toFloatOrNull() ?: d.stripRatio,
+                inertia = f[5].toFloatOrNull() ?: d.inertia,
+                deadZone = f[6].toFloatOrNull() ?: d.deadZone,
+                cursorStyleKey = f[7].ifBlank { d.cursorStyleKey },
+                mode = f[8].ifBlank { d.mode },
+                rightAligned = f[9].toBooleanStrictOrNull() ?: d.rightAligned
+            )
+        }
     }
 }
