@@ -193,15 +193,27 @@ class PointerKernel(
         }
     }
 
-    /** 双指滚动；v 正=向下 */
+    /** 滚轮；v 正=内容向下（手指向下） */
     fun wheel(v: Float, h: Float = 0f) {
         if (!running) return
         handler.post {
-            if (!backend.wheel(x, y, v, h)) lastError = "wheel 被拒绝"
+            val he = if (!hovered) backend.hoverEnter(x, y) else true
+            val ok = backend.wheel(x, y, v, h)
+            hovered = he && ok
+            if (!ok) lastError = "wheel 被拒绝"
         }
     }
 
-    /** 右键单击（双指轻点触发），落在当前光标位置。 */
+    /** 指针是否已经被目标窗口「看见」。注入的滚动/悬停必须先有 hover，否则系统不知道该投给谁。 */
+    @Volatile
+    var hovered: Boolean = false
+        private set
+
+    fun dropHover() {
+        hovered = false
+    }
+
+    /** 右键单击，落在当前光标位置（当前版本未绑定手势）。 */
     fun rightClick(): Boolean {
         if (!running) return false
         val ok = backend.rightClick(x, y)
@@ -284,12 +296,18 @@ class PointerKernel(
     }
 
     private fun injectAt(nx: Float, ny: Float): Boolean {
-        if (dragging) return backend.move(nx, ny)
-        if (!hoverActive) {
-            hoverActive = backend.hoverEnter(nx, ny)
-            return hoverActive && backend.hoverMove(nx, ny)
+        if (dragging) {
+            hovered = true
+            return backend.move(nx, ny)
         }
-        return backend.hoverMove(nx, ny)
+        val ok = if (!hoverActive) {
+            hoverActive = backend.hoverEnter(nx, ny)
+            hoverActive && backend.hoverMove(nx, ny)
+        } else {
+            backend.hoverMove(nx, ny)
+        }
+        if (ok) hovered = true
+        return ok
     }
 
     /** 速度自适应放大：慢速 1:1，快速接近 1 + gain */

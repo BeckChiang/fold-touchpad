@@ -45,24 +45,44 @@ class CursorLayerView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** 空闲淡化时用；1f = 完全不透明。 */
+    /** 空闲淡化时用；1f = 完全不透明。只在真正变化时重绘（每帧都 invalidate 会拖慢主线程）。 */
     var contentAlpha: Float = 1f
         set(value) {
-            field = value.coerceIn(0.15f, 1f)
-            invalidate()
+            val v = value.coerceIn(0.15f, 1f)
+            if (v == field) return
+            field = v
+            invalidateCursor()
         }
 
     fun moveTo(x: Float, y: Float) {
         if (cursorX == x && cursorY == y) return
+        val dirty = dirtyFor(cursorX, cursorY)
         cursorX = x
         cursorY = y
-        invalidate()
+        invalidateCursor(dirty)
     }
 
     fun hide() {
+        if (cursorX < -500f && cursorY < -500f) return
         cursorX = -1000f
         cursorY = -1000f
         invalidate()
+    }
+
+    /** 光标只占 ~20dp，重绘整屏 2256×2504 是纯浪费；只脏化旧位置和新位置的并集。 */
+    private fun invalidateCursor(extra: android.graphics.Rect? = null) {
+        val a = dirtyFor(cursorX, cursorY) ?: return
+        if (extra != null) a.union(extra)
+        invalidate(a.left, a.top, a.right, a.bottom)
+    }
+
+    private fun dirtyFor(x: Float, y: Float): android.graphics.Rect? {
+        if (x < -500f || y < -500f) return null
+        val pad = (size * 1.9f).toInt().coerceAtLeast(8)
+        return android.graphics.Rect(
+            (x - pad).toInt(), (y - pad).toInt(),
+            (x + pad).toInt(), (y + pad).toInt()
+        )
     }
 
     override fun onDraw(canvas: Canvas) {

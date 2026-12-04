@@ -2,11 +2,11 @@
 
 [![build](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml/badge.svg)](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml)
 
-仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P2 已通过（浮层触控板，真机 SM-F9760 / Android 17 实测：板滑动手势移动光标、板上轻点在全球范围点击生效）**
+仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P2.1（单指手势 + 独立滚动带 + 让位注入）** · 最新包 `0.4.0-p2.1`
 
 目标：在 **Galaxy Z Fold8 Ultra** 上做一块「虚拟触控板」——手指在浮层上滑动，Shizuku（shell uid）把 `SOURCE_MOUSE` 事件注入系统输入链路，屏幕任意位置的光标随之移动、点击、拖拽、滚动。P0 不通原计划直接停项，实测已通过；P1 注入内核、P2 浮层手势均已在真机验证。
 
-验证记录：[P0](docs/P0-验证记录.md) · [P1](docs/P1-验证记录.md) · [P2](docs/P2-验证记录.md)
+验证记录：[P0](docs/P0-验证记录.md) · [P1](docs/P1-验证记录.md) · [P2](docs/P2-验证记录.md) · [P2.1 修复记录](docs/P2.1-修复记录.md)
 
 ## 结构
 

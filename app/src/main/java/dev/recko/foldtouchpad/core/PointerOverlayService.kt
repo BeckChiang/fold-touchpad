@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -24,6 +25,8 @@ import dev.recko.foldtouchpad.BuildConfig
 import dev.recko.foldtouchpad.P2Activity
 import rikka.shizuku.Shizuku
 import rikka.shizuku.Shizuku.UserServiceArgs
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * P2 浮层服务：把注入内核接到「真触控板浮层」上。
@@ -67,6 +70,16 @@ class PointerOverlayService : Service(), PadView.Listener {
     private var padView: PadView? = null
     private var cursorView: CursorLayerView? = null
     private var padParams: WindowManager.LayoutParams? = null
+
+    /** 触控板在屏幕上的实际矩形，用于判断「注入点是否会被自己的板子吃掉」 */
+    private val padRect = Rect()
+
+    /** 主线程 handler：改窗口 flags 必须回主线程 */
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 让位计数：>0 表示当前板子处于 FLAG_NOT_TOUCHABLE 状态 */
+    @Volatile
+    private var padBypassCount = 0
 
     private var injector: ITouchInjector? = null
     private var bound = false
@@ -228,6 +241,7 @@ class PointerOverlayService : Service(), PadView.Listener {
             windowManager.updateViewLayout(padView, padParams)
         }
         padView?.scale = scale
+        refreshPadRect(screenW, screenH)
 
         if (cursorView?.isAttachedToWindow != true) {
             val cursorParams = WindowManager.LayoutParams().apply {
@@ -247,6 +261,71 @@ class PointerOverlayService : Service(), PadView.Listener {
             windowManager.addView(cursorView, cursorParams)
         }
         log("浮层已显示：板 ${(screenW * widthRatio).toInt()}×${(screenH * heightRatio).toInt()}，底部 ${bottomDp.toInt()}dp，放大 ${scale}×")
+    }
+
+    private fun refreshPadRect(sw: Int, sh: Int) {
+        val lp = padParams ?: return
+        val w = lp.width
+        val h = lp.height
+        val left = (sw - w) / 2
+        val top = sh - h - lp.y
+        padRect.set(left, top, left + w, top + h)
+    }
+
+    private fun insidePad(x: Float, y: Float): Boolean =
+        padRect.contains(x.toInt(), y.toInt())
+
+    /**
+     * 注入点落在自己板子上时，先把板子临时设成 FLAG_NOT_TOUCHABLE 再注入，
+     * 否则鼠标事件会被板子的窗口吃掉（表现为「光标压到板上就点不动 / 滚不动」）。
+     */
+    private fun <T> bypassPad(x: Float, y: Float, block: () -> T): T {
+        if (!padRect.contains(x.toInt(), y.toInt())) return block()
+        padBypassCount++
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            // 已经在主线程，直接同步改，别拿 latch 把自己锁住
+            applyPadTouchable(false)
+            return try {
+                block()
+            } finally {
+                mainHandler.postDelayed({
+                    padBypassCount--
+                    if (padBypassCount <= 0) {
+                        padBypassCount = 0
+                        applyPadTouchable(true)
+                    }
+                }, 40)
+            }
+        }
+        val latch = CountDownLatch(1)
+        mainHandler.post {
+            applyPadTouchable(false)
+            latch.countDown()
+        }
+        latch.await(24, TimeUnit.MILLISECONDS)
+        return try {
+            block()
+        } finally {
+            // 等这一帧事件派发完再恢复，避免同一次注入被自己重新吃掉
+            mainHandler.postDelayed({
+                padBypassCount--
+                if (padBypassCount <= 0) {
+                    padBypassCount = 0
+                    applyPadTouchable(true)
+                }
+            }, 40)
+        }
+    }
+
+    private fun applyPadTouchable(touchable: Boolean) {
+        val lp = padParams ?: return
+        val view = padView ?: return
+        lp.flags = if (touchable) {
+            lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        runCatching { windowManager.updateViewLayout(view, lp) }
     }
 
     private fun removeOverlays() {
@@ -309,36 +388,50 @@ class PointerOverlayService : Service(), PadView.Listener {
         kernel.endDrag()
     }
 
-    override fun onScroll(vertical: Float) {
-        lastActivityAt = SystemClock.elapsedRealtime()
-        kernel.wheel(vertical)
-    }
+    /** 手指位移像素累计到一「格」才发一次滚轮事件；正数 = 手指向下 = 内容向下。 */
+    private var scrollRest = 0f
+    private val scrollStepPx = 48f
 
-    override fun onSecondaryClick() {
+    override fun onScroll(dy: Float) {
         lastActivityAt = SystemClock.elapsedRealtime()
-        log("右键 (${kernel.x.toInt()}, ${kernel.y.toInt()})")
-        kernel.rightClick()
+        // dy = 手指位移（正=向下）。拖动语义：手指上滑 → 内容上移 → wheel(+1)
+        scrollRest += -dy
+        var steps = 0
+        while (scrollRest >= scrollStepPx) {
+            scrollRest -= scrollStepPx
+            steps++
+        }
+        while (scrollRest <= -scrollStepPx) {
+            scrollRest += scrollStepPx
+            steps--
+        }
+        if (steps == 0) return
+        repeat(kotlin.math.abs(steps)) {
+            kernel.wheel(if (steps > 0) 1f else -1f)
+        }
+        log("滚动 $steps 格（手指 ${dy.toInt()}px）@(${kernel.x.toInt()}, ${kernel.y.toInt()})")
     }
 
     // ---------------- 注入后端 ----------------
 
     private inner class InjectorBackend : PointerKernel.Backend {
-        override fun hoverEnter(x: Float, y: Float) = call("hoverEnter") { it.hoverEnter(x, y); true }
-        override fun hoverMove(x: Float, y: Float) = call("hoverMove") { it.hoverMove(x, y); true }
-        override fun hoverExit(x: Float, y: Float) = call("hoverExit") { it.hoverExit(x, y); true }
-        override fun down(x: Float, y: Float) = call("pointerDown") { it.pointerDown(x, y); true }
-        override fun move(x: Float, y: Float) = call("pointerMove") { it.pointerMove(x, y); true }
-        override fun up(x: Float, y: Float) = call("pointerUp") { it.pointerUp(x, y); true }
-        override fun cancel(x: Float, y: Float) = call("pointerCancel") { it.pointerCancel(x, y); true }
-        override fun click(x: Float, y: Float) = call("click") { it.click(x, y); true }
-        override fun rightClick(x: Float, y: Float) = call("rightClick") { it.rightClick(x, y); true }
+        // 光标压在自己板子上时不做 hover：那里没有别的东西可指，而且每帧翻窗口 flags 会拖慢主线程
+        override fun hoverEnter(x: Float, y: Float) = if (insidePad(x, y)) true else call("hoverEnter", x, y) { it.hoverEnter(x, y); true }
+        override fun hoverMove(x: Float, y: Float) = if (insidePad(x, y)) true else call("hoverMove", x, y) { it.hoverMove(x, y); true }
+        override fun hoverExit(x: Float, y: Float) = call("hoverExit", x, y) { it.hoverExit(x, y); true }
+        override fun down(x: Float, y: Float) = call("pointerDown", x, y) { it.pointerDown(x, y); true }
+        override fun move(x: Float, y: Float) = call("pointerMove", x, y) { it.pointerMove(x, y); true }
+        override fun up(x: Float, y: Float) = call("pointerUp", x, y) { it.pointerUp(x, y); true }
+        override fun cancel(x: Float, y: Float) = call("pointerCancel", x, y) { it.pointerCancel(x, y); true }
+        override fun click(x: Float, y: Float) = call("click", x, y) { it.click(x, y); true }
+        override fun rightClick(x: Float, y: Float) = call("rightClick", x, y) { it.rightClick(x, y); true }
         override fun wheel(x: Float, y: Float, v: Float, h: Float) =
-            call("wheel") { it.wheel(x, y, v, h); true }
+            call("wheel", x, y) { it.wheel(x, y, v, h); true }
 
-        private inline fun call(label: String, block: (ITouchInjector) -> Boolean): Boolean {
+        private fun call(label: String, x: Float, y: Float, block: (ITouchInjector) -> Boolean): Boolean {
             val stub = injector ?: return false
             return try {
-                block(stub)
+                bypassPad(x, y) { block(stub) }
             } catch (t: Throwable) {
                 log("$label 异常：${t.javaClass.simpleName}: ${t.message}")
                 false
@@ -368,7 +461,7 @@ class PointerOverlayService : Service(), PadView.Listener {
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentTitle("虚拟触控板运行中")
-            .setContentText("右下角区域：滑动移动光标 · 轻点点击 · 长按拖拽 · 双指滚动")
+            .setContentText("主区：滑动移动光标 · 轻点点击 · 长按拖拽；右侧滚动带：单指上下滑")
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "停止", stop).build())
             .setOngoing(true)
