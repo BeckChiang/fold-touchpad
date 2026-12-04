@@ -311,7 +311,7 @@ class P2Activity : Activity() {
     private fun sectionTitle(text: String) = TextView(this).apply {
         this.text = text
         textSize = 13f
-        setTextColor(android.graphics.Color.parseColor("#4A5058"))
+        setTextColor(if (night) 0xFF9AA3AD.toInt() else 0xFF4A5058.toInt())
         letterSpacing = 0.04f
         setPadding(dp(2), dp(16), 0, dp(6))
         setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -321,8 +321,8 @@ class P2Activity : Activity() {
         text = label
         isAllCaps = false
         textSize = 13.5f
-        setTextColor(android.graphics.Color.parseColor("#22262B"))
-        background = getDrawable(R.drawable.bg_button)
+        setTextColor(if (night) 0xFFE8EAED.toInt() else 0xFF22262B.toInt())
+        background = getDrawable(if (night) R.drawable.bg_button_dark else R.drawable.bg_button)
         minHeight = 0
         minimumHeight = 0
         setPadding(dp(10), dp(11), dp(10), dp(11))
@@ -339,6 +339,14 @@ class P2Activity : Activity() {
             append("\n")
             append(PointerOverlayService.statusText())
         }
+    }
+
+    /** 深色模式下换一套控件底色，否则白底按钮在夜里太刺眼 */
+    // by lazy：Activity 构造时 base context 还没挂上，直接在字段初始化里读 resources 会 NPE
+    private val night: Boolean by lazy {
+        (resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
