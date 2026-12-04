@@ -59,7 +59,7 @@ class P1Activity : Activity() {
             .daemon(false)
             .processNameSuffix("inject")
             .debuggable(BuildConfig.DEBUG)
-            .version(3)
+            .version(4)
     }
 
     private val connection = object : ServiceConnection {
@@ -144,6 +144,7 @@ class P1Activity : Activity() {
         override fun up(x: Float, y: Float) = call("pointerUp") { it.pointerUp(x, y); true }
         override fun cancel(x: Float, y: Float) = call("pointerCancel") { it.pointerCancel(x, y); true }
         override fun click(x: Float, y: Float) = call("click") { it.click(x, y); true }
+        override fun rightClick(x: Float, y: Float) = call("rightClick") { it.rightClick(x, y); true }
         override fun wheel(x: Float, y: Float, v: Float, h: Float) =
             call("wheel") { it.wheel(x, y, v, h); true }
 

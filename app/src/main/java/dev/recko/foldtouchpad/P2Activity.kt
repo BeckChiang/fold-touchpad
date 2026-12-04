@@ -1,0 +1,209 @@
+package dev.recko.foldtouchpad
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import dev.recko.foldtouchpad.core.CursorStyle
+import dev.recko.foldtouchpad.core.PointerOverlayService
+
+/**
+ * P2 控制台：开关浮层触控板、调触控板尺寸与放大倍数、换光标样式。
+ *
+ * 浮层本体在 [PointerOverlayService] 里，这里只做「开机面板」。
+ */
+class P2Activity : Activity() {
+
+    companion object {
+        /** 服务日志往 UI 广播；P2Activity 不在前台时丢弃。 */
+        private var sink: ((String) -> Unit)? = null
+
+        fun broadcast(message: String) {
+            sink?.invoke(message)
+        }
+    }
+
+    private lateinit var statusView: TextView
+    private lateinit var logView: TextView
+    private lateinit var scaleValue: TextView
+    private lateinit var sizeValue: TextView
+
+    private val ui = Handler(Looper.getMainLooper())
+    private var scale = 2.4f
+    private var heightRatio = 0.24f
+    private var widthRatio = 0.72f
+    private var bottomDp = 96f
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(buildUi())
+
+        sink = { line ->
+            ui.post {
+                if (logView.lineCount > 60) logView.text = ""
+                logView.append("$line\n")
+            }
+        }
+
+        ui.post(object : Runnable {
+            override fun run() {
+                refreshStatus()
+                ui.postDelayed(this, 1000)
+            }
+        })
+    }
+
+    override fun onDestroy() {
+        sink = null
+        super.onDestroy()
+    }
+
+    private fun buildUi(): LinearLayout {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+
+        root.addView(TextView(this).apply {
+            text = "P2 · 浮层触控板"
+            textSize = 20f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+
+        statusView = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        root.addView(statusView)
+
+        root.addView(button("① 授予「显示在其他应用上层」") {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            )
+        })
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            root.addView(button("② 授予通知权限（常驻通知）") {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 42)
+            })
+        }
+
+        root.addView(button("③ 启动浮层触控板") {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "先点①授予悬浮窗权限", Toast.LENGTH_LONG).show()
+                return@button
+            }
+            val intent = Intent(this, PointerOverlayService::class.java).apply {
+                action = PointerOverlayService.ACTION_START
+                putExtra(PointerOverlayService.EXTRA_WIDTH_RATIO, widthRatio)
+                putExtra(PointerOverlayService.EXTRA_HEIGHT_RATIO, heightRatio)
+                putExtra(PointerOverlayService.EXTRA_BOTTOM_DP, bottomDp)
+                putExtra(PointerOverlayService.EXTRA_SCALE, scale)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+            logView.append("请求启动浮层…\n")
+        })
+
+        root.addView(button("④ 停止浮层") {
+            startService(Intent(this, PointerOverlayService::class.java).setAction(PointerOverlayService.ACTION_STOP))
+            logView.append("请求停止浮层…\n")
+        })
+
+        root.addView(sectionTitle("触控板块大小"))
+        sizeValue = TextView(this).apply { textSize = 13f }
+        root.addView(sizeValue)
+        root.addView(SeekBar(this).apply {
+            max = 40
+            progress = 12
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    heightRatio = 0.12f + progress * 0.01f
+                    widthRatio = (0.5f + progress * 0.0125f).coerceAtMost(0.95f)
+                    sizeValue.text = "板高 ${(heightRatio * 100).toInt()}% 屏高 · 板宽 ${(widthRatio * 100).toInt()}% 屏宽（重新点③生效）"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+        sizeValue.text = "板高 ${(heightRatio * 100).toInt()}% 屏高 · 板宽 ${(widthRatio * 100).toInt()}% 屏宽（重新点③生效）"
+
+        root.addView(sectionTitle("手指位移放大倍数"))
+        scaleValue = TextView(this).apply { textSize = 13f; text = "放大 ${scale}×" }
+        root.addView(scaleValue)
+        root.addView(SeekBar(this).apply {
+            max = 45
+            progress = 14
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    scale = 0.6f + progress * 0.1f
+                    scaleValue.text = "放大 ${"%.1f".format(scale)}×（重新点③生效）"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+
+        root.addView(sectionTitle("光标样式"))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        CursorStyle.entries.forEach { style ->
+            row.addView(button(style.label) {
+                CursorStyle.save(this, style)
+                logView.append("光标样式 → ${style.label}\n")
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        root.addView(row)
+
+        root.addView(sectionTitle("日志"))
+        logView = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.DKGRAY)
+            setBackgroundColor(Color.parseColor("#F3F3F3"))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        root.addView(ScrollView(this).apply {
+            addView(logView)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        return root
+    }
+
+    private fun sectionTitle(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setPadding(0, dp(12), 0, dp(4))
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+    }
+
+    private fun button(label: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setOnClickListener { onClick() }
+    }
+
+    private fun refreshStatus() {
+        val overlay = Settings.canDrawOverlays(this)
+        statusView.text = buildString {
+            append(if (overlay) "悬浮窗权限 ✓" else "悬浮窗权限 ✗（必须授）")
+            append(" · ")
+            append(if (PointerOverlayService.isRunning.get()) "浮层运行中" else "浮层未运行")
+            append("\n")
+            append(PointerOverlayService.statusText())
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}

@@ -38,6 +38,7 @@ class PointerKernel(
         fun cancel(x: Float, y: Float): Boolean
         fun click(x: Float, y: Float): Boolean
         fun wheel(x: Float, y: Float, v: Float, h: Float): Boolean
+        fun rightClick(x: Float, y: Float): Boolean
     }
 
     // ---------------- 可调参数 ----------------
@@ -198,6 +199,15 @@ class PointerKernel(
         handler.post {
             if (!backend.wheel(x, y, v, h)) lastError = "wheel 被拒绝"
         }
+    }
+
+    /** 右键单击（双指轻点触发），落在当前光标位置。 */
+    fun rightClick(): Boolean {
+        if (!running) return false
+        val ok = backend.rightClick(x, y)
+        if (!ok) lastError = "rightClick 失败"
+        hoverActive = true
+        return ok
     }
 
     fun center() {

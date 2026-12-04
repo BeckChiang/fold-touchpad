@@ -32,6 +32,9 @@ interface ITouchInjector {
     /** 复合单击：hoverEnter → down → up。 */
     void click(float x, float y);
 
+    /** 右键单击：hoverEnter → down(BUTTON_SECONDARY) → up。 */
+    void rightClick(float x, float y);
+
     /** 滚轮（ACTION_SCROLL），delta 为正=向下滚。 */
     void scroll(float x, float y, float delta);
 

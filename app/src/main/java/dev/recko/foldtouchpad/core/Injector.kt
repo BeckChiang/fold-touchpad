@@ -152,6 +152,14 @@ object Injector {
         return send(obtain(MotionEvent.ACTION_HOVER_MOVE, x, y, now, now))
     }
 
+    fun rightClick(x: Float, y: Float): Boolean {
+        if (!resolve()) return false
+        val now = SystemClock.uptimeMillis()
+        val down = obtain(MotionEvent.ACTION_DOWN, x, y, now, now).withButton(MotionEvent.BUTTON_SECONDARY)
+        val up = obtain(MotionEvent.ACTION_UP, x, y, now, now)
+        return send(down) and send(up)
+    }
+
     fun hoverExit(x: Float, y: Float): Boolean {
         val now = SystemClock.uptimeMillis()
         return send(obtain(MotionEvent.ACTION_HOVER_EXIT, x, y, now, now))

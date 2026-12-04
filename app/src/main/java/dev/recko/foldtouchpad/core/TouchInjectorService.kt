@@ -24,6 +24,10 @@ class TouchInjectorService : ITouchInjector.Stub() {
         Injector.hoverExit(x, y)
     }
 
+    override fun rightClick(x: Float, y: Float) {
+        Injector.rightClick(x, y)
+    }
+
     override fun pointerDown(x: Float, y: Float) {
         Injector.pointerDown(x, y)
     }

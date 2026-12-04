@@ -50,7 +50,7 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("inject")
             .debuggable(BuildConfig.DEBUG)
-            .version(3)
+            .version(4)
     }
 
     private val connection = object : ServiceConnection {
@@ -129,13 +129,21 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(24), dp(20), dp(24))
         }
 
-        root.addView(title("折叠触控板 · P0 注入尖刺"))
+        root.addView(title("折叠触控板"))
 
         statusView = TextView(this).apply {
             textSize = 13f
             setPadding(0, dp(12), 0, dp(16))
         }
         root.addView(statusView)
+
+        root.addView(guide(
+            "首次准备（不需要电脑）\n" +
+                "1. 设置 → 开发者选项 → 打开「无线调试」\n" +
+                "2. 打开 Shizuku → 通过无线调试启动 → 按提示输入配对码\n" +
+                "3. 回到这里点「1. 请求 Shizuku 授权」并允许\n" +
+                "之后每次重启手机，重复第 2 步即可（配对关系会保留）。"
+        ))
 
         root.addView(action("1. 请求 Shizuku 授权") { requestShizuku() })
         root.addView(action("2. 绑定注入服务") { bindInjector() })
@@ -164,6 +172,9 @@ class MainActivity : Activity() {
         root.addView(action("8. 进入 P1 注入内核测试台") {
             startActivity(Intent(this, P1Activity::class.java))
         })
+        root.addView(action("9. 进入 P2 浮层触控板") {
+            startActivity(Intent(this, P2Activity::class.java))
+        })
 
         val logTitle = TextView(this).apply {
             text = "日志"
@@ -179,6 +190,13 @@ class MainActivity : Activity() {
         root.addView(logView)
 
         return ScrollView(this).apply { addView(root) }
+    }
+
+    private fun guide(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 12f
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        setBackgroundColor(0x22888888)
     }
 
     private fun title(text: String): TextView = TextView(this).apply {

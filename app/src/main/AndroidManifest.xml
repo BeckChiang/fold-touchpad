@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 浮层触控板需要：显示在其他应用上层 + 常驻通知 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:allowBackup="false"
-        android:label="折叠触控板 P0"
+        android:label="折叠触控板"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
 
         <activity
@@ -16,11 +22,27 @@
             </intent-filter>
         </activity>
 
-        <!-- P1 注入内核测试台（暂不导出，用 am start / 应用内按钮进入） -->
+        <!-- P1 注入内核测试台（不导出，用应用内按钮进入） -->
         <activity
             android:name=".P1Activity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboardHidden" />
+
+        <!-- P2 浮层触控板控制台 -->
+        <activity
+            android:name=".P2Activity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboardHidden" />
+
+        <!-- P2 浮层服务：前台服务，SPECIAL_USE 类型（浮层指针不属于任何既有分类） -->
+        <service
+            android:name=".core.PointerOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="virtual touchpad pointer overlay" />
+        </service>
 
         <!-- Shizuku 必需：跨进程权限桥 -->
         <provider
