@@ -16,7 +16,7 @@ data class PadProfile(
     /** 滚动带占板宽的比例（收窄到 16%）。 */
     var stripRatio: Float = 0.16f,
     /** 滚动惯性倍率。0 = 抬手即停。 */
-    var inertia: Float = 0.6f, var deadZone: Float = 0.15f,
+    var inertia: Float = 0.6f, var deadZone: Float = 0.28f,
     var cursorStyleKey: String = CursorStyle.ARROW.key,
     /** 操作模式：joystick（摇杆，默认） / trackpad（触控板）。 */
     var mode: String = MODE_JOYSTICK,
@@ -48,7 +48,7 @@ data class PadProfile(
                 scale = p.getFloat("v2_${key}_scale", d.scale),
                 stripRatio = p.getFloat("v2_${key}_strip", d.stripRatio),
                 inertia = p.getFloat("v2_${key}_inertia", d.inertia),
-                deadZone = p.getFloat("v2_${key}_deadzone", d.deadZone),
+                deadZone = p.getFloat("v3_${key}_deadzone", d.deadZone),
                 cursorStyleKey = p.getString("v2_${key}_cursor", d.cursorStyleKey) ?: d.cursorStyleKey,
                 mode = p.getString("v2_${key}_mode", d.mode) ?: d.mode,
                 rightAligned = p.getBoolean("v2_${key}_right", d.rightAligned)
@@ -63,7 +63,7 @@ data class PadProfile(
                 .putFloat("v2_${key}_scale", profile.scale)
                 .putFloat("v2_${key}_strip", profile.stripRatio)
                 .putFloat("v2_${key}_inertia", profile.inertia)
-                .putFloat("v2_${key}_deadzone", profile.deadZone)
+                .putFloat("v3_${key}_deadzone", profile.deadZone)
                 .putString("v2_${key}_cursor", profile.cursorStyleKey)
                 .putString("v2_${key}_mode", profile.mode)
                 .putBoolean("v2_${key}_right", profile.rightAligned)

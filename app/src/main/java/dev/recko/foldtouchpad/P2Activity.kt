@@ -213,8 +213,8 @@ class P2Activity : Activity() {
         }
         root.addView(deadLabel)
         root.addView(SeekBar(this).apply {
-            max = 32            // 8% - 40%
-            progress = ((profile.deadZone - 0.08f) / 0.01f).toInt().coerceIn(0, 32)
+            max = 37            // 8% - 45%
+            progress = ((profile.deadZone - 0.08f) / 0.01f).toInt().coerceIn(0, 37)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     profile.deadZone = 0.08f + progress * 0.01f

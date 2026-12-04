@@ -35,7 +35,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:noHistory="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="dev.recko.foldtouchpad.action.START" />
                 <action android:name="dev.recko.foldtouchpad.action.STOP" />

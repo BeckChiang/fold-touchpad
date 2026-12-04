@@ -19,9 +19,11 @@ class ControlActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val action = intent?.action ?: OverlayControl.ACTION_TOGGLE
-        val result = OverlayControl.handle(this, action)
-        Toast.makeText(this, "触控板：$result", Toast.LENGTH_SHORT).show()
+        // Theme.NoDisplay 要求在任何绘制之前结束，否则会抛 IllegalStateException；
+        // 同时这样它不会抢走当前 App 的前台，避免「一开关就把正在用的软件关掉」的观感。
         finishAndRemoveTask()
+        val action = intent?.action ?: OverlayControl.ACTION_TOGGLE
+        val result = OverlayControl.handle(applicationContext, action)
+        Toast.makeText(applicationContext, "触控板：$result", Toast.LENGTH_SHORT).show()
     }
 }

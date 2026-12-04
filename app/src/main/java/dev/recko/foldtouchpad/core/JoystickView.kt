@@ -43,12 +43,15 @@ class JoystickView(context: Context) : View(context) {
     var listener: Listener? = null
 
     private val knobRatio = 0.34f
-    /** 需要超过这个比例才认为在推；可由控制台调节（默认 15%）。 */
-    var deadZone: Float = 0.15f
+    /** 需要超过这个比例才认为在推；可由控制台调节（默认 28%）。 */
+    var deadZone: Float = 0.28f
     /** 推多远算推到底。 */
     private val travel = 0.9f
     private val longPressMs = 450L
     private val touchSlop = 12f * resources.displayMetrics.density
+
+    /** 手指位移超过这个像素数才允许推动光标，避免轻点时抖一下就跑。 */
+    private val moveGatePx = 16f * resources.displayMetrics.density
 
     private val handler = Handler(Looper.getMainLooper())
     private val longPressRunnable = Runnable {
@@ -234,6 +237,11 @@ class JoystickView(context: Context) : View(context) {
         val mag = hypot(nx, ny)
         if (mag < deadZone) {
             // 死区内既不给速度也不给直接位移，否则轻点/长按都会带着光标跑
+            listener?.onStop()
+            return
+        }
+        if (hypot(knobX, knobY) <= moveGatePx) {
+            // 再补一道像素闸门：死区比例在大摇杆上换算出来的像素可能偏小
             listener?.onStop()
             return
         }
