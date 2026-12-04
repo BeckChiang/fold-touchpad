@@ -16,6 +16,12 @@
             </intent-filter>
         </activity>
 
+        <!-- P1 注入内核测试台（暂不导出，用 am start / 应用内按钮进入） -->
+        <activity
+            android:name=".P1Activity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboardHidden" />
+
         <!-- Shizuku 必需：跨进程权限桥 -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

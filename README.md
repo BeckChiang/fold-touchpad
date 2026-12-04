@@ -1,10 +1,12 @@
-# 折叠触控板 · P0 注入尖刺
+# 折叠触控板
 
 [![build](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml/badge.svg)](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml)
 
-仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P0 已通过（真机 SM-F9760 / Android 17 实测）**
+仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P1 已通过（注入内核，真机 SM-F9760 / Android 17 实测）**
 
-目标：在 **Galaxy Z Fold8 Ultra** 上证明「第三方 App 能通过 Shizuku（shell uid）把 `SOURCE_MOUSE` 事件注入系统输入链路」。P0 不通，整个项目按约定直接停止，不做无障碍降级。
+目标：在 **Galaxy Z Fold8 Ultra** 上做一块「虚拟触控板」——手指在浮层上滑动，Shizuku（shell uid）把 `SOURCE_MOUSE` 事件注入系统输入链路，屏幕任意位置的光标随之移动、点击、拖拽、滚动。P0 不通原计划直接停项，实测已通过，现进入 P1。
+
+验证记录：[P0](docs/P0-验证记录.md) · [P1](docs/P1-验证记录.md)
 
 ## 结构
 
@@ -15,9 +17,11 @@
 │       ├── AndroidManifest.xml              # 只有 MainActivity + ShizukuProvider，UserService 不进清单
 │       ├── aidl/dev/recko/foldtouchpad/core/ITouchInjector.aidl
 │       └── java/dev/recko/foldtouchpad/
-│           ├── MainActivity.kt              # 纯原生 View 搭的自检界面（不引 Compose，降低版本风险）
+│           ├── MainActivity.kt              # P0 自检页（授权/绑定/uid/三种注入）
+│           ├── P1Activity.kt                # P1 测试台：内核控制 + 目标控件 + 触控板 PadView
 │           └── core/
 │               ├── Injector.kt              # 反射 InputManager#injectInputEvent，构造 SOURCE_MOUSE 事件
+│               ├── PointerKernel.kt          # 120Hz 合帧 + 加速曲线 + 边界钳制 + 统计
 │               └── TouchInjectorService.kt  # Shizuku UserService，跑在 shell uid
 ├── tools/
 │   ├── fetch.mjs                            # node fetch 下载器（沙箱里 curl 的 schannel 不可用）

@@ -2,6 +2,7 @@ package dev.recko.foldtouchpad
 
 import android.app.Activity
 import android.content.ComponentName
+import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -49,7 +50,7 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("inject")
             .debuggable(BuildConfig.DEBUG)
-            .version(2)
+            .version(3)
     }
 
     private val connection = object : ServiceConnection {
@@ -160,6 +161,9 @@ class MainActivity : Activity() {
         root.addView(action("5. 注入点击到目标按钮") { injectClick() })
         root.addView(action("6. 注入滚轮 +3") { injectScroll() })
         root.addView(action("7. 读取注入端状态（入口/uid/错误）") { queryStatus() })
+        root.addView(action("8. 进入 P1 注入内核测试台") {
+            startActivity(Intent(this, P1Activity::class.java))
+        })
 
         val logTitle = TextView(this).apply {
             text = "日志"

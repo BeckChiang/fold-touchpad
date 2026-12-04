@@ -12,8 +12,32 @@ import android.os.Process
  */
 class TouchInjectorService : ITouchInjector.Stub() {
 
+    override fun hoverEnter(x: Float, y: Float) {
+        Injector.hoverEnter(x, y)
+    }
+
     override fun hoverMove(x: Float, y: Float) {
         Injector.hoverMove(x, y)
+    }
+
+    override fun hoverExit(x: Float, y: Float) {
+        Injector.hoverExit(x, y)
+    }
+
+    override fun pointerDown(x: Float, y: Float) {
+        Injector.pointerDown(x, y)
+    }
+
+    override fun pointerMove(x: Float, y: Float) {
+        Injector.pointerMove(x, y)
+    }
+
+    override fun pointerUp(x: Float, y: Float) {
+        Injector.pointerUp(x, y)
+    }
+
+    override fun pointerCancel(x: Float, y: Float) {
+        Injector.pointerCancel(x, y)
     }
 
     override fun click(x: Float, y: Float) {
@@ -22,6 +46,10 @@ class TouchInjectorService : ITouchInjector.Stub() {
 
     override fun scroll(x: Float, y: Float, delta: Float) {
         Injector.scroll(x, y, delta)
+    }
+
+    override fun wheel(x: Float, y: Float, vDelta: Float, hDelta: Float) {
+        Injector.wheel(x, y, vDelta, hDelta)
     }
 
     override fun ping(): Int = Process.myUid()

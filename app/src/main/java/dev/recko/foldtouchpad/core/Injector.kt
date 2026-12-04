@@ -16,6 +16,9 @@ import java.lang.reflect.Method
  *   C. ServiceManager → IInputManager     —— 最后兜底，直接走 binder
  *
  * 全部走反射：shell 进程不受 hidden API 限制（实测 setButtonState 可反射）。
+ *
+ * P1 的约定：事件是有状态的。注入绕过 InputReader，系统没有指针记录，
+ * 所以 downTime 必须由我们自己维持（[dragDownTime]），hover 也必须显式 enter/exit。
  */
 object Injector {
 
@@ -42,6 +45,10 @@ object Injector {
     @Volatile
     var lastError: String? = null
         private set
+
+    /** 当前拖拽手势的 downTime；0 表示没有按下的手势 */
+    @Volatile
+    private var dragDownTime = 0L
 
     @Synchronized
     private fun resolve(): Boolean {
@@ -133,37 +140,89 @@ object Injector {
         return this
     }
 
+    // ---------------- 指针生命周期 ----------------
+
+    fun hoverEnter(x: Float, y: Float): Boolean {
+        val now = SystemClock.uptimeMillis()
+        return send(obtain(MotionEvent.ACTION_HOVER_ENTER, x, y, now, now))
+    }
+
     fun hoverMove(x: Float, y: Float): Boolean {
         val now = SystemClock.uptimeMillis()
         return send(obtain(MotionEvent.ACTION_HOVER_MOVE, x, y, now, now))
     }
 
-    fun click(x: Float, y: Float): Boolean {
+    fun hoverExit(x: Float, y: Float): Boolean {
+        val now = SystemClock.uptimeMillis()
+        return send(obtain(MotionEvent.ACTION_HOVER_EXIT, x, y, now, now))
+    }
+
+    fun pointerDown(x: Float, y: Float): Boolean {
         if (!resolve()) return false
         val now = SystemClock.uptimeMillis()
-        hoverMove(x, y)
+        dragDownTime = now
+        return send(obtain(MotionEvent.ACTION_DOWN, x, y, now, now).withButton(MotionEvent.BUTTON_PRIMARY))
+    }
+
+    fun pointerMove(x: Float, y: Float): Boolean {
+        if (dragDownTime == 0L) return false
+        val now = SystemClock.uptimeMillis()
+        return send(obtain(MotionEvent.ACTION_MOVE, x, y, now, dragDownTime).withButton(MotionEvent.BUTTON_PRIMARY))
+    }
+
+    fun pointerUp(x: Float, y: Float): Boolean {
+        val downTime = if (dragDownTime == 0L) SystemClock.uptimeMillis() else dragDownTime
+        dragDownTime = 0L
+        val now = SystemClock.uptimeMillis()
+        return send(obtain(MotionEvent.ACTION_UP, x, y, now, downTime).withButton(0))
+    }
+
+    fun pointerCancel(x: Float, y: Float): Boolean {
+        val downTime = if (dragDownTime == 0L) SystemClock.uptimeMillis() else dragDownTime
+        dragDownTime = 0L
+        val now = SystemClock.uptimeMillis()
+        return send(obtain(MotionEvent.ACTION_CANCEL, x, y, now, downTime))
+    }
+
+    fun click(x: Float, y: Float): Boolean {
+        if (!resolve()) return false
+        hoverEnter(x, y)
+        val now = SystemClock.uptimeMillis()
+        dragDownTime = now
         val downOk = send(obtain(MotionEvent.ACTION_DOWN, x, y, now, now).withButton(MotionEvent.BUTTON_PRIMARY))
+        dragDownTime = 0L
         val upOk = send(obtain(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis(), now).withButton(0))
         return downOk && upOk
     }
 
-    fun scroll(x: Float, y: Float, delta: Float): Boolean {
-        val setter = setAxisValueMethod ?: run {
-            if (!resolve()) return false
-            setAxisValueMethod
-        } ?: run {
-            lastError = "MotionEvent#setAxisValue 不可用"
-            return false
-        }
+    fun wheel(x: Float, y: Float, vDelta: Float, hDelta: Float): Boolean {
+        if (!resolve()) return false
         val now = SystemClock.uptimeMillis()
-        val ev = obtain(MotionEvent.ACTION_SCROLL, x, y, now, now)
+        // 用 PointerCoords 直接带轴值构造滚动事件：setAxisValue 是 hidden API，
+        // 而 PointerCoords.setAxisValue 是公开 API，任何版本都稳。
+        val props = arrayOf(MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = MotionEvent.TOOL_TYPE_MOUSE
+        })
+        val coords = arrayOf(MotionEvent.PointerCoords().apply {
+            this.x = x
+            this.y = y
+            pressure = 1f
+            size = 1f
+            if (vDelta != 0f) setAxisValue(MotionEvent.AXIS_VSCROLL, vDelta)
+            if (hDelta != 0f) setAxisValue(MotionEvent.AXIS_HSCROLL, hDelta)
+        })
         return try {
-            setter.invoke(ev, MotionEvent.AXIS_VSCROLL, delta)
+            val ev = MotionEvent.obtain(
+                now, now, MotionEvent.ACTION_SCROLL, 1, props, coords,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0
+            )
             send(ev)
         } catch (t: Throwable) {
-            lastError = "setAxisValue: ${t.javaClass.simpleName}: ${t.message}"
-            ev.recycle()
+            lastError = "wheel: ${t.javaClass.simpleName}: ${t.message}"
             false
         }
     }
+
+    fun scroll(x: Float, y: Float, delta: Float): Boolean = wheel(x, y, delta, 0f)
 }
