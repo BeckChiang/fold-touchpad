@@ -1,36 +1,30 @@
 package dev.recko.foldtouchpad.core
 
-import android.app.Service
-import android.content.Intent
-import android.os.IBinder
 import android.os.Process
 
 /**
- * Shizuku UserService：由 app_process 以 shell uid(2000) 拉起，不经过 AMS，
- * 也不需要在 AndroidManifest 里声明。
+ * Shizuku UserService：由 `app_process` 以 shell uid(2000) 拉起，不经过 AMS，
+ * 也不需要（不应）在 AndroidManifest 里声明。
+ *
+ * 注意：**必须直接继承 AIDL 生成的 Stub**。Shizuku 的 starter 会把实例强转成
+ * `android.os.IBinder`（`java.lang.ClassCastException: ... cannot be cast to android.os.IBinder`），
+ * 所以不能写成 `android.app.Service` 再在 `onBind` 里返回 binder。
  */
-class TouchInjectorService : Service() {
+class TouchInjectorService : ITouchInjector.Stub() {
 
-    private val binder = object : ITouchInjector.Stub() {
-        override fun hoverMove(x: Float, y: Float) {
-            Injector.hoverMove(x, y)
-        }
-
-        override fun click(x: Float, y: Float) {
-            Injector.click(x, y)
-        }
-
-        override fun scroll(x: Float, y: Float, delta: Float) {
-            Injector.scroll(x, y, delta)
-        }
-
-        override fun ping(): Int = Process.myUid()
+    override fun hoverMove(x: Float, y: Float) {
+        Injector.hoverMove(x, y)
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        Injector.attach(this)
+    override fun click(x: Float, y: Float) {
+        Injector.click(x, y)
     }
 
-    override fun onBind(intent: Intent?): IBinder = binder
+    override fun scroll(x: Float, y: Float, delta: Float) {
+        Injector.scroll(x, y, delta)
+    }
+
+    override fun ping(): Int = Process.myUid()
+
+    override fun status(): String = Injector.describe()
 }

@@ -49,7 +49,7 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("inject")
             .debuggable(BuildConfig.DEBUG)
-            .version(1)
+            .version(2)
     }
 
     private val connection = object : ServiceConnection {
@@ -159,6 +159,7 @@ class MainActivity : Activity() {
         root.addView(action("4. 注入 hover 到目标按钮") { injectHover() })
         root.addView(action("5. 注入点击到目标按钮") { injectClick() })
         root.addView(action("6. 注入滚轮 +3") { injectScroll() })
+        root.addView(action("7. 读取注入端状态（入口/uid/错误）") { queryStatus() })
 
         val logTitle = TextView(this).apply {
             text = "日志"
@@ -257,6 +258,18 @@ class MainActivity : Activity() {
     private fun injectScroll() {
         val (x, y) = targetCenter().let { it[0] to it[1] }
         dispatch("scroll", x, y) { it.scroll(x, y, 3f) }
+    }
+
+    private fun queryStatus() {
+        val stub = injector
+        if (stub == null) {
+            log("注入端状态: 注入服务未绑定")
+            return
+        }
+        Thread {
+            val text = runCatching { stub.status() }.getOrElse { "异常: $it" }
+            runOnUiThread { log("注入端状态: $text") }
+        }.start()
     }
 
     private fun dispatch(label: String, x: Float, y: Float, block: (ITouchInjector) -> Unit) {

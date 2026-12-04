@@ -2,7 +2,7 @@
 
 [![build](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml/badge.svg)](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml)
 
-仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P0 未验证（无真机）**
+仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P0 已通过（真机 SM-F9760 / Android 17 实测）**
 
 目标：在 **Galaxy Z Fold8 Ultra** 上证明「第三方 App 能通过 Shizuku（shell uid）把 `SOURCE_MOUSE` 事件注入系统输入链路」。P0 不通，整个项目按约定直接停止，不做无障碍降级。
 
@@ -68,7 +68,26 @@ package: dev.recko.foldtouchpad   versionName 0.1.0-p0   compileSdk 36
 merged manifest 内含 rikka.shizuku.ShizukuProvider
 ```
 
-尚未验证的部分：**没有真机连接**（`adb devices` 为空），`UserService` 能否以 uid 2000 起来、注入能否真正生效，都还没跑过。
+## P0 验证结果（2026-12-04，真机 Galaxy Z Fold8 Ultra / SM-F9760 / Android 17）
+
+**通过。** 在本机 App 内点完 1→2→7→4→5 之后的关键读数：
+
+```
+UserService 已连接，远端 uid=2000（2000 = shell）
+注入端状态: uid=2000 entry=InputManagerGlobal err=无
+hover → (1128.0, 836.5) 已提交
+click → (1128.0, 836.5) 已提交
+目标按钮被点击，累计 1 次          ← 注入的点击真的落在目标按钮上
+```
+
+三条在 API 37 上必须知道的结论（详细记录见 [`docs/P0-验证记录.md`](docs/P0-验证记录.md)）：
+
+1. **UserService 的类必须直接继承 AIDL 生成的 `Stub`**，不能写成 `android.app.Service` + `onBind`。Shizuku 的 starter 会把实例强转成 `IBinder`，写成 Service 会得到
+   `java.lang.ClassCastException: ...TouchInjectorService cannot be cast to android.os.IBinder`，且只在 logcat 里可见（30s 后 `UserServiceRecord ... is not started`）。
+2. **`InputManager.getInstance()` 在 Android 17 已被删除**。入口只认 `android.hardware.input.InputManagerGlobal.getInstance()`，其次是 `ServiceManager` → `IInputManager$Stub.asInterface`；`Injector` 已做三档降级。
+3. `MotionEvent#setButtonState` / `#setAxisValue` 在 shell uid 下**可以反射调用**，不需要 `VMRuntime.setHiddenApiExemptions`。
+
+hover 事件 `injectInputEvent` 返回 true，但 Activity 的 `dispatchGenericMotionEvent` 没观测到 hover 回调 —— 记为 P1 待解（自绘光标不依赖它，DeX 类 hover 高亮才依赖）。
 
 
 
