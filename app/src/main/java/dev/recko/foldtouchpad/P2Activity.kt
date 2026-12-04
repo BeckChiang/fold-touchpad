@@ -19,6 +19,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import dev.recko.foldtouchpad.core.CursorStyle
+import dev.recko.foldtouchpad.core.PadProfile
 import dev.recko.foldtouchpad.core.PointerOverlayService
 
 /**
@@ -48,8 +49,33 @@ class P2Activity : Activity() {
     private var widthRatio = 0.72f
     private var bottomDp = 96f
 
+    /** 当前屏对应的一套参数（内屏 / 外屏各存一份）。 */
+    private var profileKey = "inner"
+    private var profile = PadProfile()
+    private var inertiaValue: TextView? = null
+
+    private fun currentProfileKey(): String {
+        val w = resources.displayMetrics.widthPixels
+        return PadProfile.keyForScreenWidth(maxOf(w, resources.displayMetrics.heightPixels))
+    }
+
+    /** 把内存里的值写回 profile 并持久化。 */
+    private fun persist() {
+        profile.heightRatio = heightRatio
+        profile.widthRatio = widthRatio
+        profile.bottomDp = bottomDp.toInt()
+        profile.scale = scale
+        PadProfile.save(this, profileKey, profile)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        profileKey = currentProfileKey()
+        profile = PadProfile.load(this, profileKey)
+        scale = profile.scale
+        heightRatio = profile.heightRatio
+        widthRatio = profile.widthRatio
+        bottomDp = profile.bottomDp.toFloat()
         setContentView(buildUi())
 
         sink = { line ->
@@ -79,7 +105,7 @@ class P2Activity : Activity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "P2 · 浮层触控板"
+            text = "P2 · 浮层触控板（当前配置：${PadProfile.labelFor(profileKey)}）"
             textSize = 20f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
@@ -128,12 +154,13 @@ class P2Activity : Activity() {
         root.addView(sizeValue)
         root.addView(SeekBar(this).apply {
             max = 40
-            progress = 12
+            progress = ((heightRatio - 0.12f) / 0.01f).toInt().coerceIn(0, 40)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     heightRatio = 0.12f + progress * 0.01f
                     widthRatio = (0.5f + progress * 0.0125f).coerceAtMost(0.95f)
                     sizeValue.text = "板高 ${(heightRatio * 100).toInt()}% 屏高 · 板宽 ${(widthRatio * 100).toInt()}% 屏宽（重新点③生效）"
+                    if (fromUser) persist()
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -146,11 +173,33 @@ class P2Activity : Activity() {
         root.addView(scaleValue)
         root.addView(SeekBar(this).apply {
             max = 45
-            progress = 14
+            progress = ((scale - 0.6f) / 0.1f).toInt().coerceIn(0, 45)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     scale = 0.6f + progress * 0.1f
                     scaleValue.text = "放大 ${"%.1f".format(scale)}×（重新点③生效）"
+                    if (fromUser) persist()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+
+        root.addView(sectionTitle("滚动惯性（抬手后继续滑多久）"))
+        val inertiaLabel = TextView(this).apply {
+            textSize = 13f
+            text = inertiaText(profile.inertia)
+        }
+        inertiaValue = inertiaLabel
+        root.addView(inertiaLabel)
+        root.addView(SeekBar(this).apply {
+            max = 25
+            progress = (profile.inertia / 0.1f).toInt().coerceIn(0, 25)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    profile.inertia = progress * 0.1f
+                    inertiaLabel.text = inertiaText(profile.inertia)
+                    if (fromUser) PadProfile.save(this@P2Activity, profileKey, profile)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -162,7 +211,9 @@ class P2Activity : Activity() {
         CursorStyle.entries.forEach { style ->
             row.addView(button(style.label) {
                 CursorStyle.save(this, style)
-                logView.append("光标样式 → ${style.label}\n")
+                profile.cursorStyleKey = style.key
+                PadProfile.save(this, profileKey, profile)
+                logView.append("光标样式 → ${style.label}（${PadProfile.labelFor(profileKey)}）\n")
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
         root.addView(row)
@@ -180,6 +231,9 @@ class P2Activity : Activity() {
 
         return root
     }
+
+    private fun inertiaText(value: Float): String =
+        if (value <= 0.05f) "惯性：关闭（抬手即停）" else "惯性：${"%.1f".format(value)}×（越大滑得越远）"
 
     private fun sectionTitle(text: String) = TextView(this).apply {
         this.text = text

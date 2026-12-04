@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 自动启停：读前台 App 需要「使用情况访问」；列应用清单需要看到全部已安装包 -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -20,7 +23,38 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 长按图标的三条快捷方式 -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- 对外动作入口：桌面快捷方式 / Tasker / 三星日常程序都打这里，只做动作不显示界面 -->
+        <activity
+            android:name=".ControlActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="dev.recko.foldtouchpad.action.START" />
+                <action android:name="dev.recko.foldtouchpad.action.STOP" />
+                <action android:name="dev.recko.foldtouchpad.action.TOGGLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- 快捷设置磁贴 -->
+        <service
+            android:name=".TouchpadTileService"
+            android:exported="true"
+            android:icon="@android:drawable/ic_menu_edit"
+            android:label="折叠触控板"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- P1 注入内核测试台（不导出，用应用内按钮进入） -->
         <activity
@@ -33,6 +67,22 @@
             android:name=".P2Activity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboardHidden" />
+
+        <!-- P3 自动启停设置 -->
+        <activity
+            android:name=".AutoActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboardHidden" />
+
+        <!-- P3 自动启停看守服务：唯一的常驻后台组件，仅在自动模式开启时运行 -->
+        <service
+            android:name=".core.AutoWatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="watch foreground app to auto toggle virtual touchpad" />
+        </service>
 
         <!-- P2 浮层服务：前台服务，SPECIAL_USE 类型（浮层指针不属于任何既有分类） -->
         <service

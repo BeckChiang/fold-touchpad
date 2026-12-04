@@ -2,11 +2,11 @@
 
 [![build](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml/badge.svg)](https://github.com/BeckChiang/fold-touchpad/actions/workflows/build.yml)
 
-仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P2.1（单指手势 + 独立滚动带 + 让位注入）** · 最新包 `0.4.0-p2.1`
+仓库 <https://github.com/BeckChiang/fold-touchpad> · MIT · 状态：**P3（唤起层 + 自动启停）** · 最新包 `0.5.0-p3`
 
 目标：在 **Galaxy Z Fold8 Ultra** 上做一块「虚拟触控板」——手指在浮层上滑动，Shizuku（shell uid）把 `SOURCE_MOUSE` 事件注入系统输入链路，屏幕任意位置的光标随之移动、点击、拖拽、滚动。P0 不通原计划直接停项，实测已通过；P1 注入内核、P2 浮层手势均已在真机验证。
 
-验证记录：[P0](docs/P0-验证记录.md) · [P1](docs/P1-验证记录.md) · [P2](docs/P2-验证记录.md) · [P2.1 修复记录](docs/P2.1-修复记录.md)
+验证记录：[P0](docs/P0-验证记录.md) · [P1](docs/P1-验证记录.md) · [P2](docs/P2-验证记录.md) · [P2.1 修复记录](docs/P2.1-修复记录.md) · [P3](docs/P3-验证记录.md)
 
 ## 结构
 
@@ -17,11 +17,22 @@
 │       ├── AndroidManifest.xml              # 只有 MainActivity + ShizukuProvider，UserService 不进清单
 │       ├── aidl/dev/recko/foldtouchpad/core/ITouchInjector.aidl
 │       └── java/dev/recko/foldtouchpad/
-│           ├── MainActivity.kt              # P0 自检页（授权/绑定/uid/三种注入）
+│           ├── MainActivity.kt              # 入口：授权/绑定/自检 + 进入 P2、P3
 │           ├── P1Activity.kt                # P1 测试台：内核控制 + 目标控件 + 触控板 PadView
+│           ├── P2Activity.kt                # P2 控制台：板尺寸/放大/滚动带/惯性/光标样式（内屏外屏各一套）
+│           ├── AutoActivity.kt              # P3 设置：使用情况访问 + 白名单勾选 + 自动模式开关
+│           ├── ControlActivity.kt           # 外部调用入口（Tasker/Routines/快捷方式发 Intent）
+│           ├── TouchpadTileService.kt       # 快捷设置磁贴
 │           └── core/
 │               ├── Injector.kt              # 反射 InputManager#injectInputEvent，构造 SOURCE_MOUSE 事件
-│               ├── PointerKernel.kt          # 120Hz 合帧 + 加速曲线 + 边界钳制 + 统计
+│               ├── PointerKernel.kt         # 120Hz 合帧 + 加速曲线 + 边界钳制 + 统计
+│               ├── PadProfile.kt            # 内屏/外屏各自一套参数（含惯性、光标样式）
+│               ├── PadView.kt               # 触发层：主区移动/轻点/长按拖拽 + 右侧滚动带
+│               ├── CursorLayerView.kt       # 光标层：脏矩形重绘 + 4 种样式 + 空闲淡化
+│               ├── PointerOverlayService.kt # 浮层前台服务：两个窗口 + 惯性 + 让位注入
+│               ├── OverlayControl.kt        # 启动/停止/切换的统一切口
+│               ├── AutoSwitch.kt            # 白名单持久化 + 使用情况访问 + 前台包名
+│               ├── AutoWatchService.kt      # 自动模式看守服务（唯一常驻组件，2s 轮询）
 │               └── TouchInjectorService.kt  # Shizuku UserService，跑在 shell uid
 ├── tools/
 │   ├── fetch.mjs                            # node fetch 下载器（沙箱里 curl 的 schannel 不可用）

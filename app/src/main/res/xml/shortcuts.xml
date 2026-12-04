@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  长按桌面图标弹出的三条快捷方式。
+
+  三条都指向 ControlActivity（透明、只做动作），靠 action 区分。
+  这样桌面快捷方式、磁贴、Tasker / 三星「日常程序」走的是同一条代码路径。
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="toggle"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_edit"
+        android:shortcutShortLabel="@string/shortcut_toggle"
+        android:shortcutLongLabel="@string/shortcut_toggle_long">
+        <intent
+            android:action="dev.recko.foldtouchpad.action.TOGGLE"
+            android:targetPackage="dev.recko.foldtouchpad"
+            android:targetClass="dev.recko.foldtouchpad.ControlActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="start"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_media_play"
+        android:shortcutShortLabel="@string/shortcut_start"
+        android:shortcutLongLabel="@string/shortcut_start_long">
+        <intent
+            android:action="dev.recko.foldtouchpad.action.START"
+            android:targetPackage="dev.recko.foldtouchpad"
+            android:targetClass="dev.recko.foldtouchpad.ControlActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="stop"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_close_clear_cancel"
+        android:shortcutShortLabel="@string/shortcut_stop"
+        android:shortcutLongLabel="@string/shortcut_stop_long">
+        <intent
+            android:action="dev.recko.foldtouchpad.action.STOP"
+            android:targetPackage="dev.recko.foldtouchpad"
+            android:targetClass="dev.recko.foldtouchpad.ControlActivity" />
+    </shortcut>
+
+</shortcuts>

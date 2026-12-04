@@ -176,6 +176,10 @@ class MainActivity : Activity() {
             startActivity(Intent(this, P2Activity::class.java))
         })
 
+        root.addView(action("10. 指定 App 自动启停（P3）") {
+            startActivity(Intent(this, AutoActivity::class.java))
+        })
+
         val logTitle = TextView(this).apply {
             text = "日志"
             setTypeface(typeface, Typeface.BOLD)

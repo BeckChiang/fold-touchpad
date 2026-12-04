@@ -80,6 +80,9 @@ class PointerOverlayService : Service(), PadView.Listener {
     /** 让位计数：>0 表示当前板子处于 FLAG_NOT_TOUCHABLE 状态 */
     @Volatile
     private var padBypassCount = 0
+    /** 当前屏参数（内屏/外屏各一份，启动时按屏宽取）。 */
+    private var profile = PadProfile()
+    private var profileKey = "inner"
 
     private var injector: ITouchInjector? = null
     private var bound = false
@@ -155,10 +158,14 @@ class PointerOverlayService : Service(), PadView.Listener {
             return START_NOT_STICKY
         }
 
-        val widthRatio = intent?.getFloatExtra(EXTRA_WIDTH_RATIO, 0.72f) ?: 0.72f
-        val heightRatio = intent?.getFloatExtra(EXTRA_HEIGHT_RATIO, 0.24f) ?: 0.24f
-        val bottomDp = intent?.getFloatExtra(EXTRA_BOTTOM_DP, 96f) ?: 96f
-        val scale = intent?.getFloatExtra(EXTRA_SCALE, 2.4f) ?: 2.4f
+        val bounds = windowManager.currentWindowMetrics.bounds
+        profileKey = PadProfile.keyForScreenWidth(bounds.width())
+        profile = PadProfile.load(this, profileKey)
+
+        val widthRatio = intent?.getFloatExtra(EXTRA_WIDTH_RATIO, profile.widthRatio) ?: profile.widthRatio
+        val heightRatio = intent?.getFloatExtra(EXTRA_HEIGHT_RATIO, profile.heightRatio) ?: profile.heightRatio
+        val bottomDp = intent?.getFloatExtra(EXTRA_BOTTOM_DP, profile.bottomDp.toFloat()) ?: profile.bottomDp.toFloat()
+        val scale = intent?.getFloatExtra(EXTRA_SCALE, profile.scale) ?: profile.scale
 
         showOverlays(widthRatio, heightRatio, bottomDp, scale)
 
@@ -214,7 +221,7 @@ class PointerOverlayService : Service(), PadView.Listener {
         }
         if (cursorView == null) {
             cursorView = CursorLayerView(this).apply {
-                style = CursorStyle.load(this@PointerOverlayService)
+                style = profile.cursorStyle()
             }
         }
 
@@ -260,7 +267,10 @@ class PointerOverlayService : Service(), PadView.Listener {
             }
             windowManager.addView(cursorView, cursorParams)
         }
-        log("浮层已显示：板 ${(screenW * widthRatio).toInt()}×${(screenH * heightRatio).toInt()}，底部 ${bottomDp.toInt()}dp，放大 ${scale}×")
+        log(
+            "浮层已显示（${PadProfile.labelFor(profileKey)}配置）：板 ${(screenW * widthRatio).toInt()}×${(screenH * heightRatio).toInt()}，" +
+                "底部 ${bottomDp.toInt()}dp，放大 ${scale}×，惯性 ${profile.inertia}×"
+        )
     }
 
     private fun refreshPadRect(sw: Int, sh: Int) {
@@ -366,17 +376,20 @@ class PointerOverlayService : Service(), PadView.Listener {
     // ---------------- PadView.Listener ----------------
 
     override fun onDelta(dx: Float, dy: Float) {
+        stopFling()
         lastActivityAt = SystemClock.elapsedRealtime()
         kernel.pushDelta(dx, dy)
     }
 
     override fun onTap() {
+        stopFling()
         lastActivityAt = SystemClock.elapsedRealtime()
         log("单击 (${kernel.x.toInt()}, ${kernel.y.toInt()})")
         kernel.tap()
     }
 
     override fun onDragStart() {
+        stopFling()
         lastActivityAt = SystemClock.elapsedRealtime()
         log("拖拽开始")
         kernel.beginDrag()
@@ -410,6 +423,47 @@ class PointerOverlayService : Service(), PadView.Listener {
             kernel.wheel(if (steps > 0) 1f else -1f)
         }
         log("滚动 $steps 格（手指 ${dy.toInt()}px）@(${kernel.x.toInt()}, ${kernel.y.toInt()})")
+        startFling(steps)
+    }
+
+    // ---------------- 滚动惯性 ----------------
+
+    /** 抬手后按惯性继续补发的剩余格数（可带小数，逐帧消耗）。 */
+    private var flingLeft = 0f
+    private var flingDir = 1f
+    private var flingTick = 0
+
+    private val flingRunnable = object : Runnable {
+        override fun run() {
+            if (flingLeft <= 0.05f) {
+                flingLeft = 0f
+                return
+            }
+            val batch = if (flingLeft >= 1.5f) 2 else 1
+            repeat(batch) { kernel.wheel(flingDir) }
+            flingLeft -= batch
+            flingTick++
+            // 间隔逐帧变长 = 减速；首帧 18ms，按 1.12 递增，最长 90ms
+            val delay = (18f * Math.pow(1.12, flingTick.toDouble())).toLong().coerceAtMost(90L)
+            if (flingLeft > 0.05f) ui.postDelayed(this, delay)
+        }
+    }
+
+    private fun startFling(steps: Int) {
+        ui.removeCallbacks(flingRunnable)
+        flingLeft = 0f
+        flingTick = 0
+        if (profile.inertia <= 0.05f) return
+        flingDir = if (steps > 0) 1f else -1f
+        flingLeft = kotlin.math.abs(steps) * profile.inertia
+        if (flingLeft > 0.05f) log("惯性 +${"%.1f".format(flingLeft)} 格")
+        ui.postDelayed(flingRunnable, 18L)
+    }
+
+    private fun stopFling() {
+        flingLeft = 0f
+        flingTick = 0
+        ui.removeCallbacks(flingRunnable)
     }
 
     // ---------------- 注入后端 ----------------
