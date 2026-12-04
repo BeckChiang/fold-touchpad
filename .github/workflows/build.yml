@@ -25,10 +25,13 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - uses: android-actions/setup-android@v3
-
+      # 不用 android-actions/setup-android@v3：runner 镜像里的 cmdline-tools 16.0
+      # 会让它执行 `sdkmanager tools`（该包已移除）直接失败。
+      # GitHub 的 ubuntu 镜像本来就带 SDK 与 ANDROID_SDK_ROOT，自己补包即可。
       - name: Install SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --console=plain
